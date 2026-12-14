@@ -1,0 +1,76 @@
+import { readdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { readRun } from "./bundle.js";
+import { verifyBundle } from "./verify.js";
+
+export interface BoardRow {
+  system: string;
+  runId: string;
+  meanDw: number;
+  category: "full" | "lite";
+  official: boolean;
+  desks: number;
+  late: number;
+  missed: number;
+  wallTimeMin: number;
+  reportedCostUsd: number | null;
+  bundleSha256: string;
+  path: string;
+}
+
+/** Builds the leaderboard from a folder of bundles laid out as <dir>/<system>/<run-id>/. Bundles that fail verify are left out. */
+export async function buildBoard(dir: string, log: (l: string) => void = () => {}): Promise<BoardRow[]> {
+  const rows: BoardRow[] = [];
+  for (const system of existsSync(dir) ? await readdir(dir) : []) {
+    for (const runId of await readdir(join(dir, system)).catch(() => [] as string[])) {
+      const path = join(dir, system, runId);
+      if (!existsSync(join(path, "run.json"))) continue;
+      const report = await verifyBundle(path);
+      if (!report.ok || !report.summary) {
+        log(`skipping ${system}/${runId}: ${report.problems[0] ?? "not judged"}`);
+        continue;
+      }
+      const run = await readRun(path);
+      const s = report.summary;
+      rows.push({
+        system: run.system, runId, meanDw: s.meanDw, category: report.category, official: report.official, desks: s.desks,
+        late: s.byStatus.late ?? 0, missed: (s.byStatus.timeout ?? 0) + (s.byStatus.empty ?? 0) + (s.byStatus.error ?? 0),
+        wallTimeMin: s.wallTimeMin, reportedCostUsd: s.reportedCostUsd, bundleSha256: report.bundleSha256, path: `${system}/${runId}`,
+      });
+    }
+  }
+  const rank = (r: BoardRow) => (r.category === "full" ? 0 : 2) + (r.official ? 0 : 1);
+  return rows.sort((a, b) => rank(a) - rank(b) || b.meanDw - a.meanDw);
+}
+
+export function boardMarkdown(rows: BoardRow[]): string {
+  const table = (title: string, list: BoardRow[]) =>
+    list.length
+      ? [
+          `## ${title}`,
+          "",
+          "| # | System | Mean Dw | Settings | Late | Missed | Wall time | Cost | Run |",
+          "|---|---|---|---|---|---|---|---|---|",
+          ...list.map((r, i) =>
+            `| ${i + 1} | ${r.system} | **${r.meanDw}** | ${r.official ? "official" : "unofficial"} | ${r.late} | ${r.missed} | ${r.wallTimeMin} min | ${r.reportedCostUsd != null ? `$${r.reportedCostUsd}` : "n/a"} | [${r.runId}](submissions/${r.path}) |`,
+          ),
+          "",
+        ].join("\n")
+      : "";
+  return [
+    "# Schrute-100 leaderboard",
+    "",
+    "Mean Dw (0-10) over every desk in the run; missed desks count as zero, late desks at reduced credit. Self-reported results, verified and spot re-judged by CI.",
+    "",
+    table("Full (100 desks)", rows.filter((r) => r.category === "full")),
+    table("Lite (department or level slices)", rows.filter((r) => r.category === "lite")),
+  ].join("\n");
+}
+
+export async function writeBoard(dir: string, outDir: string, log?: (l: string) => void): Promise<BoardRow[]> {
+  const rows = await buildBoard(dir, log);
+  await writeFile(join(outDir, "leaderboard.json"), `${JSON.stringify(rows, null, 2)}\n`);
+  await writeFile(join(outDir, "LEADERBOARD.md"), boardMarkdown(rows));
+  return rows;
+}
