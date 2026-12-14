@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schrute-100 benchmark</title>
+<meta name="claude:search" content="An interactive guide to the Schrute-100 benchmark for AI agent orchestration systems: 100 office desks across 10 departments and 10 seniority levels, wired into a dependency graph with time limits and three LLM judges. Explore the office grid, open any desk's brief, deliverables and rubric, trace the critical path, and learn how runs, late credit, scoring and the leaderboard work. Styled like an annual report in white, black and vermilion.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#111,#f3ede9);--mute:light-dark(#5d5753,#a99f99);--rule:light-dark(#e4dfdb,#2e2622);--red:light-dark(#ff4a1c,#ff5a2e);--redink:light-dark(#fff,#120d0b);--soft:light-dark(#fff1ec,#2a1610);--card:light-dark(#faf8f6,#1a1310)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(36px,5.4vw,60px)}h2{font-size:clamp(30px,4vw,46px);margin-bottom:12px}h3{font-size:24px}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,64px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:18px;max-width:68ch;color:var(--mute);margin:0 0 20px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-weight:600;font-size:15px}
+nav a{text-decoration:none;color:var(--mute);flex:none;padding:6px 0}nav a:hover{color:var(--red)}
+nav b{font-family:"Sofia Sans Condensed",sans-serif;font-size:20px;color:var(--ink);margin-right:8px}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:2px solid var(--ink);margin-top:22px}
+.figs div{padding:12px 0;border-bottom:1px solid var(--rule)}
+.figs strong{display:block;font-family:"Sofia Sans Condensed",sans-serif;font-size:44px;line-height:1;font-weight:800}
+.figs span{font-size:14px;color:var(--mute)}
+.figs .hot strong{color:var(--red)}
+.office{background:var(--red);color:var(--redink);padding:clamp(14px,2vw,24px);border-radius:4px}
+.office h3{font-size:20px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:6.6em repeat(10,minmax(0,1fr));gap:4px;font-size:13px}
+.grid .lab{display:flex;align-items:center;font-weight:600}
+.grid .lv{text-align:center;font-weight:600;opacity:.85}
+.desk{aspect-ratio:1;border:0;border-radius:3px;cursor:pointer;padding:0;background:var(--redink);min-height:22px;position:relative}
+.desk[data-t="1"]{opacity:.55}.desk[data-t="2"]{opacity:.7}.desk[data-t="3"]{opacity:.85}
+.desk.x::after{content:"";position:absolute;inset:30%;border-radius:50%;background:var(--red)}
+.office.cp .desk{opacity:.18}.office.cp .desk.on{opacity:1;box-shadow:0 0 0 2px var(--ink)}
+.desk:focus-visible,.desk:hover{outline:3px solid var(--ink);outline-offset:1px}
+.tools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:12px;font-size:13px}
+.tools i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:var(--redink)}
+.btn{border:2px solid var(--redink);background:transparent;color:var(--redink);border-radius:99px;padding:8px 14px;font:inherit;font-weight:600;font-size:14px;cursor:pointer;min-height:40px}
+.btn[aria-pressed=true]{background:var(--redink);color:var(--red)}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,3vw,36px)}
+.cols.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:900px){.cols,.cols.two{grid-template-columns:minmax(0,1fr)}}
+.move{border-top:2px solid var(--ink);padding-top:14px}.move h3{margin-bottom:8px}.move p{margin:0 0 10px}
+.steps{display:grid;gap:8px;margin-top:20px;counter-reset:s}
+.step{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:14px;align-items:start;padding:14px;border:1px solid var(--rule);border-radius:4px;background:var(--card)}
+.step .l{font-family:"Sofia Sans Condensed",sans-serif;font-size:30px;font-weight:800;color:var(--red);line-height:1}
+.step p{margin:4px 0 0;color:var(--mute)}
+.bars{display:grid;gap:8px;margin-top:16px}
+.bar{display:grid;grid-template-columns:10em minmax(0,1fr) 4em;gap:10px;align-items:center;font-size:15px}
+.bar div{height:20px;background:var(--rule);border-radius:2px;overflow:hidden}.bar div i{display:block;height:100%;background:var(--red)}
+.formula{font-family:"Sofia Sans Condensed",sans-serif;font-size:clamp(22px,3vw,32px);font-weight:600;margin:10px 0 4px}
+svg text{fill:var(--mute);font-size:13px}
+.edges{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:16px}
+.edge{border:1px solid var(--rule);background:var(--card);border-radius:4px;padding:10px 12px;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.edge:hover,.edge:focus-visible{border-color:var(--red);outline:none}
+.edge b{display:block}.edge span{font-size:14px;color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{border-bottom:1px solid var(--rule);padding:10px 8px;text-align:left;vertical-align:top}th{font-size:14px;color:var(--mute);font-weight:600}
+code{font-size:.92em;background:var(--card);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+pre{background:#111;color:#f3ede9;padding:16px;border-radius:4px;overflow-x:auto;font-size:14px;line-height:1.5;margin:0}
+pre code{background:none;padding:0}
+.codebox{position:relative;margin-top:16px}.copy{position:absolute;top:8px;right:8px;background:var(--red);color:#fff;border:0;border-radius:99px;padding:8px 14px;font:inherit;font-weight:600;font-size:13px;cursor:pointer;min-height:36px}
+.scroll{overflow-x:auto}
+.foot{border-top:2px solid var(--ink);font-size:15px;color:var(--mute)}.foot p{max-width:80ch}
+dialog{border:0;padding:0;margin:0 0 0 auto;height:100%;max-height:100%;width:min(760px,100%);background:var(--bg);color:var(--ink);box-shadow:-20px 0 60px rgb(0 0 0/.25)}
+dialog::backdrop{background:rgb(0 0 0/.4)}
+.dh{position:sticky;top:0;background:var(--red);color:var(--redink);padding:18px 20px;display:flex;gap:12px;align-items:start}
+.dh h2{font-size:clamp(28px,4vw,40px);margin:0}.dh p{margin:4px 0 0;font-size:15px}
+.xb{margin-left:auto;flex:none;width:44px;height:44px;border-radius:50%;border:2px solid var(--redink);background:transparent;color:var(--redink);font-size:22px;cursor:pointer}
+.db{padding:18px 20px 40px}
+.db h4{font-family:"Sofia Sans Condensed",sans-serif;font-size:22px;margin:24px 0 8px;border-top:2px solid var(--ink);padding-top:10px}
+.brief{white-space:pre-wrap;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--rule);background:var(--card);color:inherit;border-radius:99px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;min-height:40px}
+.chip.xd{border-color:var(--red)}
+.rub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(max-width:600px){.rub{grid-template-columns:minmax(0,1fr)}}
+.rub div{background:var(--card);border-radius:4px;padding:10px 12px}.rub b{font-family:"Sofia Sans Condensed",sans-serif;font-size:19px}.rub ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.cite{font-size:14px;color:var(--mute);margin:6px 0}
+.muted{color:var(--mute)}
+@media(prefers-reduced-motion:no-preference){.desk{transition:transform .12s,opacity .2s}.desk:hover{transform:scale(1.08)}}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+</head>
+<body>
+<nav class="scroll"><b>Schrute-100</b><a href="#office">The office</a><a href="#why">What it tests</a><a href="#run">A run</a><a href="#clock">The clock</a><a href="#score">Scoring</a><a href="#handoffs">Handoffs</a><a href="#connect">Connect</a><a href="#board">Leaderboard</a><a href="#start">Quick start</a></nav>
+
+<header class="band" id="office"><div class="wrap hero">
+  <div>
+    <h1>Can your agent system run a 100-person company?</h1>
+    <p class="lede" style="margin-top:16px">Schrute-100 is a benchmark for AI agent orchestration. It doesn't ask how smart the model is; it asks how well your system runs an office. You get 100 desk jobs, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work below it, every desk is on the clock, and three frontier LLM judges grade what comes back.</p>
+    <div class="figs" id="figs"></div>
+    <p class="muted" style="font-size:13px;margin-top:14px">Bring anything that takes a JSON brief and returns files: a multi-agent framework, an agent company platform, a single prompt. Not affiliated with or endorsed by NBCUniversal or The Office. Every desk name is original.</p>
+  </div>
+  <div class="office" id="officebox" aria-label="The office: 10 departments by 10 levels">
+    <h3>The office floor. Departments down, seniority across. Click any desk.</h3>
+    <div class="grid" id="grid"></div>
+    <div class="tools"><button class="btn" id="cpbtn" aria-pressed="false">Show the critical path</button><span><i style="opacity:.55"></i>25 min</span><span><i style="opacity:.7"></i>35 min</span><span><i style="opacity:.85"></i>45 min</span><span><i></i>55 min</span><span><i style="background:radial-gradient(circle,var(--red) 30%,var(--redink) 32%)"></i>Has a cross-department handoff</span></div>
+    <p id="cpnote" style="font-size:14px;margin:10px 0 0" hidden></p>
+  </div>
+</div></header>
+
+<section class="band" id="why" style="background:var(--card)"><div class="wrap">
+  <h2>A test of the company, not the model</h2>
+  <p class="lede">Most agent benchmarks hand one task to one agent. Real work is a chain: the junior's notes become the lead's summary, which becomes the director's plan. Schrute-100 measures that chain.</p>
+  <div class="cols">
+    <div class="move"><h3>Real jobs, sourced</h3><p>Each desk is a day's work for one role, grounded in O*NET task statements and the BLS Occupational Outlook Handbook. The brief is written in second person with concrete deliverables: a diff, a forecast, a redline, a board memo.</p></div>
+    <div class="move"><h3>Work flows uphill</h3><p>Within a department, levels 1 to 4 feed the lead at level 5, who feeds the manager, and so on up to the C-suite. A senior desk is only as good as what it inherits, so a weak junior desk drags down everything above it.</p></div>
+    <div class="move"><h3>Departments talk</h3><p id="whyx"></p></div>
+  </div>
+</div></section>
+
+<section class="band" id="run"><div class="wrap">
+  <h2>How a run works</h2>
+  <p class="lede">The harness owns the run. It hands your system one desk at a time, the moment that desk's upstream work is finished.</p>
+  <div class="steps">
+    <div class="step"><span class="l">1</span><div><b>Release</b><p>Every desk whose upstream desks are finished gets released. A full run opens with 36 desks at once; how your system handles that load is part of the test.</p></div></div>
+    <div class="step"><span class="l">2</span><div><b>Desk packet</b><p>Your system receives the brief, the required deliverables, every upstream desk's files and the deadline. It never sees the rubric.</p></div></div>
+    <div class="step"><span class="l">3</span><div><b>Work and return</b><p>Your system returns files: up to 20 per desk, judged as text. No human may edit the work during a run.</p></div></div>
+    <div class="step"><span class="l">4</span><div><b>Cascade</b><p>Finished desks unlock their downstream desks, late or not. A downstream desk is told which upstream work is missing.</p></div></div>
+    <div class="step"><span class="l">5</span><div><b>Judge and bundle</b><p>Three judges score each delivered desk, and the harness writes a hashed result bundle that anyone can re-verify.</p></div></div>
+  </div>
+</div></section>
+
+<section class="band" id="clock" style="background:var(--card)"><div class="wrap cols two" style="align-items:start">
+  <div>
+    <h2>Every desk is on the clock</h2>
+    <p class="lede">Budgets grow with seniority: 25 minutes for levels 1 to 3, 35 for 4 to 6, 45 for 7 and 8, 55 for 9 and 10. The clock starts at release.</p>
+    <div class="steps" style="margin-top:0">
+      <div class="step"><span class="l">✓</span><div><b>On time</b><p>Full credit.</p></div></div>
+      <div class="step"><span class="l">↘</span><div><b>Late</b><p>A grace window of another 25% of the budget. Credit falls in a straight line from 100% to 50%.</p></div></div>
+      <div class="step"><span class="l">×</span><div><b>After grace</b><p>The harness kills the command or drops the request. The desk scores zero, and so does a desk that returns no files.</p></div></div>
+    </div>
+  </div>
+  <div>
+    <h3 style="margin-bottom:6px">Credit for a 35-minute desk</h3>
+    <svg id="credit" width="100%" height="260" role="img" aria-label="Credit is 100% until the 35-minute deadline, falls to 50% at 43.75 minutes, then drops to zero"></svg>
+    <p class="muted" style="font-size:15px" id="cpline"></p>
+  </div>
+</div></section>
+
+<section class="band" id="score"><div class="wrap">
+  <h2>Scored in Dw: one human knowledge-worker day</h2>
+  <p class="lede">Each judge scores four dimensions from 0 to 100 against the desk's rubric of 20 yes-or-no questions. The harness takes the median per dimension and weights them.</p>
+  <p class="formula">Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) ÷ 10</p>
+  <div class="bars" id="wbars"></div>
+  <div class="cols" style="margin-top:32px" id="judges"></div>
+  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. A run's headline number is the mean Dw over every selected desk, with misses counted as zero. A desk is flagged for review when a judge doesn't answer or two judges differ by more than 25 points.</p>
+</div></section>
+
+<section class="band" id="handoffs" style="background:var(--card)"><div class="wrap">
+  <h2 id="hh"></h2>
+  <p class="lede">These are the edges where one department's output becomes another's input. Vendor operations sits at the center: its senior procurement lead feeds five departments. Click one to open the receiving desk.</p>
+  <div class="edges" id="edges"></div>
+</div></section>
+
+<section class="band" id="connect"><div class="wrap">
+  <h2>Connect any system in one of two ways</h2>
+  <div class="scroll"><table><thead><tr><th>Adapter</th><th>You provide</th><th>You get</th><th>You return</th></tr></thead><tbody>
+    <tr><td><code>--command "&lt;cmd&gt;"</code></td><td>Any shell command</td><td>The desk packet on stdin and in <code>$SCHRUTE_DESK_FILE</code></td><td>Files written to <code>$SCHRUTE_OUT_DIR</code>, plus optional <code>_meta.json</code></td></tr>
+    <tr><td><code>--http &lt;url&gt;</code></td><td>An HTTP endpoint</td><td>A POST with the desk packet as JSON</td><td><code>{"files":[{"filename","content","encoding"?}],"meta"?}</code></td></tr>
+  </tbody></table></div>
+  <p class="muted">The repo ships a stub agent for smoke tests, an HTTP server skeleton, and a single-LLM baseline (one model call per desk, no orchestration) that every orchestration system should beat.</p>
+  <h3 style="margin-top:28px">Run sizes</h3>
+  <div class="scroll"><table><thead><tr><th>Flag</th><th>Desks</th><th>Use it for</th></tr></thead><tbody>
+    <tr><td>none</td><td>100</td><td>The full benchmark</td></tr>
+    <tr><td><code>--dept ENG</code></td><td>10</td><td>One department's ladder, L1 to L10</td></tr>
+    <tr><td><code>--level 5</code></td><td>10</td><td>One level across every department</td></tr>
+    <tr><td><code>--desks A,B</code></td><td>any</td><td>Debugging</td></tr>
+  </tbody></table></div>
+</div></section>
+
+<section class="band" id="board" style="background:var(--card)"><div class="wrap cols two" style="align-items:start">
+  <div>
+    <h2>Results anyone can re-check</h2>
+    <p class="lede">Every run writes a bundle: what was released when, every file returned with its sha256, every judge's verdict, and one bundle hash.</p>
+    <p><code>schrute verify</code> re-checks the hashes, the clock, the late credit, the release order, and that every score recomputes from the verdicts. A run is <b>official</b> when it used real time budgets and the pinned judges and scored every desk; <b>full</b> means all 100 desks, anything smaller is <b>lite</b>.</p>
+  </div>
+  <div>
+    <h3 style="margin-bottom:8px">Submit in one step</h3>
+    <p><code>schrute score &lt;bundle&gt; --submit</code> judges anything still unjudged, verifies the bundle and opens a pull request to the leaderboard. Leaderboard CI re-verifies it and re-judges a random sample of 10 desks with the maintainers' own keys; the claimed scores must land within 1.5 Dw on average. A maintainer merges.</p>
+    <p class="muted">Held-out desks in the same format, run by the maintainers each season, keep memorizing the public desks from paying off. Desk files carry a canary string: please keep them out of training sets.</p>
+  </div>
+</div></section>
+
+<section class="band" id="start"><div class="wrap">
+  <h2>Quick start</h2>
+  <div class="codebox"><button class="copy" id="copy">Copy</button><pre><code id="qs">git clone https://github.com/claybowl/schrute-bench &amp;&amp; cd schrute-bench
+npm install &amp;&amp; npm run build
+
+# See the desks
+node dist/src/cli.js desks --dept ENG
+
+# Smoke test with the stub agent (fast clock, unofficial)
+node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system stub --level 1 --time-scale 0.01
+
+# Real run against your system
+node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
+
+# Score it, and post it to the leaderboard in the same step
+export ANTHROPIC_API_KEY=... OPENAI_API_KEY=... GEMINI_API_KEY=...
+node dist/src/cli.js score runs/&lt;run-id&gt; --submit</code></pre></div>
+  <p class="muted" style="margin-top:14px">Full format and rules: <a href="https://github.com/claybowl/schrute-bench/blob/main/SPEC.md">SPEC.md</a>. Source: <a href="https://github.com/claybowl/schrute-bench">github.com/claybowl/schrute-bench</a>.</p>
+</div></section>
+
+<footer class="band foot"><div class="wrap">
+  <p>Harness code: MIT. Desk dataset: CC BY 4.0. Desk names and companies in the briefs are fictional.</p>
+</div></footer>
+
+<dialog id="dlg" aria-labelledby="dt"><div class="dh"><div><h2 id="dt"></h2><p id="ds"></p></div><button class="xb" id="close" aria-label="Close">×</button></div><div class="db" id="db"></div></dialog>
+
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEPTS=[['EXEC','Executive'],['ENG','Engineering'],['PROD','Product'],['DES','Design'],['SALES','Sales'],['MKT','Marketing'],['CS','Customer success'],['FIN','Finance'],['HR','People'],['LEGOPS','Legal & ops']];
+const DN=Object.fromEntries(DEPTS);
+const tier=m=>m<=25?1:m<=35?2:m<=45?3:4;
+let D={},cp=[];
+
+function open(id){
+  const x=D[id];if(!x)return;
+  document.getElementById('dt').textContent=`${x.name}, ${x.title}`;
+  document.getElementById('ds').textContent=`${DN[x.dept]} · Level ${x.level} · ${x.timeBudgetMin}-minute budget · ${x.id}`;
+  const chip=i=>D[i]?`<button class="chip${D[i].dept!==x.dept?' xd':''}" data-d="${esc(i)}">${esc(D[i].name)} · ${esc(D[i].title)}${D[i].dept!==x.dept?' · '+esc(DN[D[i].dept]):''}</button>`:'';
+  let h=`<h4>The brief</h4><div class="brief">${esc(x.brief)}</div>`;
+  h+=(x.citations||[]).map(c=>`<p class="cite">${esc(c.source)}${c.code?' '+esc(c.code):''}: “${esc(c.quote)}”</p>`).join('');
+  h+=`<h4>Deliverables</h4><ul>${x.deliverables.map(w=>`<li><b>${esc(w.filename)}</b>: ${esc(w.description)}</li>`).join('')}</ul>`;
+  if(x.upstreamDeskIds.length)h+=`<h4>Reads from</h4><div class="chips">${x.upstreamDeskIds.map(chip).join('')}</div>`;
+  if(x.downstreamDeskIds.length)h+=`<h4>Hands off to</h4><div class="chips">${x.downstreamDeskIds.map(chip).join('')}</div>`;
+  const r=x.rubric||{};
+  h+=`<h4>The rubric (judges see this; your system doesn't)</h4><div class="rub">${['completion','quality','accuracy','handoff'].map(k=>`<div><b>${k[0].toUpperCase()+k.slice(1)}</b><ul>${(r[k]||[]).map(q=>`<li>${esc(q)}</li>`).join('')}</ul></div>`).join('')}</div>`;
+  const db=document.getElementById('db');db.innerHTML=h;db.scrollTop=0;
+  const dlg=document.getElementById('dlg');if(!dlg.open)dlg.showModal();
+}
+
+function critical(ds){
+  const memo={};const best=id=>{if(memo[id])return memo[id];const x=D[id];let b={t:0,p:[]};for(const u of x.upstreamDeskIds){if(!D[u])continue;const r=best(u);if(r.t>b.t)b=r}return memo[id]={t:b.t+x.timeBudgetMin,p:[...b.p,id]}};
+  return ds.map(x=>best(x.id)).sort((a,b)=>b.t-a.t)[0];
+}
+
+function drawCredit(){
+  const s=document.getElementById('credit'),w=s.clientWidth||600,h=260,p={l:44,r:12,t:12,b:34};
+  const B=35,G=B*1.25,X=m=>p.l+(m/(G+5))*(w-p.l-p.r),Y=c=>p.t+(1-c)*(h-p.t-p.b);
+  const pts=[[0,1],[B,1],[G,.5]].map(([m,c])=>`${X(m)},${Y(c)}`).join(' ');
+  s.innerHTML=`<rect x="${X(B)}" y="${p.t}" width="${X(G)-X(B)}" height="${h-p.t-p.b}" fill="var(--soft)"/>
+  <polyline points="${pts}" fill="none" stroke="var(--red)" stroke-width="4"/>
+  <line x1="${X(G)}" y1="${Y(.5)}" x2="${X(G)}" y2="${Y(0)}" stroke="var(--red)" stroke-width="4" stroke-dasharray="4 4"/>
+  <line x1="${X(G)}" y1="${Y(0)}" x2="${X(G+5)}" y2="${Y(0)}" stroke="var(--red)" stroke-width="4"/>
+  <line x1="${p.l}" y1="${Y(0)}" x2="${w-p.r}" y2="${Y(0)}" stroke="var(--rule)"/>
+  ${[1,.5,0].map(c=>`<text x="${p.l-8}" y="${Y(c)+4}" text-anchor="end">${c*100}%</text>`).join('')}
+  <text x="${X(0)}" y="${h-10}">release</text><text x="${X(B)}" y="${h-10}" text-anchor="middle">deadline, 35 min</text><text x="${Math.min(X(G)+6,w-p.r)}" y="${Y(.5)-10}" text-anchor="${X(G)>w-120?'end':'start'}">grace ends, 43¾ min</text>`;
+}
+
+function render(ds){
+  D=Object.fromEntries(ds.map(x=>[x.id,x]));
+  const cross=ds.flatMap(x=>x.upstreamDeskIds.filter(u=>D[u]&&D[u].dept!==x.dept).map(u=>[u,x.id]));
+  const xset=new Set(cross.flat());
+  const edges=ds.reduce((n,x)=>n+x.upstreamDeskIds.length,0);
+  cp=critical(ds);
+  const files=ds.reduce((n,x)=>n+x.deliverables.length,0);
+  document.getElementById('figs').innerHTML=[['hot',ds.length,'desks, 10 departments × 10 levels'],['',edges,'dependencies between desks'],['',files,'required deliverables'],['',cp.t+' min','shortest possible full run (critical path)']].map(([c,n,l])=>`<div class="${c}"><strong>${n}</strong><span>${l}</span></div>`).join('');
+  let g='<span></span>'+Array.from({length:10},(_,i)=>`<span class="lv">L${i+1}</span>`).join('');
+  for(const[k,n]of DEPTS){g+=`<span class="lab">${n}</span>`;for(let l=1;l<=10;l++){const x=ds.find(d=>d.dept===k&&d.level===l);g+=x?`<button class="desk${xset.has(x.id)?' x':''}${cp.p.includes(x.id)?' on':''}" data-t="${tier(x.timeBudgetMin)}" data-d="${esc(x.id)}" aria-label="${esc(x.name+', '+x.title)}" title="${esc(x.name+' · '+x.title+' · '+x.timeBudgetMin+' min')}"></button>`:'<span></span>'}}
+  document.getElementById('grid').innerHTML=g;
+  document.getElementById('cpnote').textContent=`The longest chain of time budgets: ${cp.p.map(i=>D[i].name+' ('+D[i].title+')').join(' → ')}. ${cp.t} minutes end to end, even if every desk lands exactly on time.`;
+  document.getElementById('cpline').textContent=`Because senior desks wait on junior ones, even a perfect system needs ${cp.t} minutes, about ${Math.round(cp.t/6)/10} hours, to finish a full run.`;
+  document.getElementById('whyx').textContent=`${cross.length} handoffs cross departments: Sales' closed deals go to Finance for invoicing, Design's specs go to Engineering, Finance's forecast goes into the CEO's board pre-read. The output of one team has to make sense to another.`;
+  document.getElementById('hh').textContent=`${cross.length} handoffs that cross departments`;
+  document.getElementById('edges').innerHTML=cross.map(([a,b])=>`<button class="edge" data-d="${esc(b)}"><b>${esc(DN[D[a].dept])} → ${esc(DN[D[b].dept])}</b><span>${esc(D[a].name)}, ${esc(D[a].title)} → ${esc(D[b].name)}, ${esc(D[b].title)}</span></button>`).join('');
+  document.getElementById('wbars').innerHTML=[['Completion',40],['Quality',35],['Accuracy',15],['Handoff',10]].map(([l,n])=>`<div class="bar"><span>${l}</span><div><i style="width:${n/40*100}%"></i></div><b>${n}%</b></div>`).join('');
+  document.getElementById('judges').innerHTML=[['Claude','The skeptical senior manager. Looks for shortcuts, padding and claims the work doesn’t back up.'],['OpenAI','The pragmatic VP. Asks whether the work is fit for purpose and could be used as-is.'],['Gemini','The neutral auditor. Checks the work strictly against the rubric and the brief.']].map(([n,p])=>`<div class="move"><h3>${n}</h3><p>${p}</p></div>`).join('');
+}
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b)open(b.dataset.d)});
+document.getElementById('close').addEventListener('click',()=>document.getElementById('dlg').close());
+document.getElementById('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')e.target.close()});
+document.getElementById('cpbtn').addEventListener('click',e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);document.getElementById('officebox').classList.toggle('cp',on);document.getElementById('cpnote').hidden=!on});
+document.getElementById('copy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.getElementById('qs').textContent);e.target.textContent='Copied'}catch{e.target.textContent='Select and copy'}});
+const credit=document.getElementById('credit');const ro=new ResizeObserver(drawCredit);ro.observe(credit);
+fetch('desks.json').then(r=>r.json()).then(render).catch(e=>{document.getElementById('figs').textContent='Could not load desks.json: '+e.message});
+}
+</script>
+</body>
+</html>

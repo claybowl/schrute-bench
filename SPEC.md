@@ -4,7 +4,7 @@
 
 A desk is one job for one employee on one day. 100 desks: departments `EXEC ENG PROD DES SALES MKT CS FIN HR LEGOPS`, levels 1 to 10. Each desk file (`desks/<dept>/L<nn>.json`, schema `desks/schema.json`) has a brief, 2 to 5 deliverables, a rubric of 5 questions per dimension, upstream and downstream desk ids, and a time budget in minutes (L1–L3: 25, L4–L6: 35, L7–L8: 45, L9–L10: 55).
 
-Within a department, L1–L4 feed L5, then L5 → L6 → … → L10. Ten fixed edges cross departments.
+Within a department, L1–L4 feed L5, then L5 → L6 → … → L10. Fifteen fixed edges cross departments.
 
 ## 2. The run
 

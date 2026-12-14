@@ -4,14 +4,26 @@
   "description": "Schrute-100: an open benchmark for AI agent orchestration systems. 100 desks, 10 departments, enforced time limits, frontier LLM judges.",
   "type": "module",
   "license": "MIT",
-  "bin": { "schrute": "dist/src/cli.js" },
-  "files": ["dist/src", "desks", "judges", "SPEC.md", "LICENSE", "LICENSE-DATA"],
-  "engines": { "node": ">=20" },
+  "bin": {
+    "schrute": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src",
+    "desks",
+    "judges",
+    "SPEC.md",
+    "LICENSE",
+    "LICENSE-DATA"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "schrute": "tsx src/cli.ts"
+    "schrute": "tsx src/cli.ts",
+    "build-site": "node scripts/build-site.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -1,8 +1,10 @@
 # Schrute-100
 
+**[Explore the benchmark: the office floor, every desk, the clock and the scoring →](https://claybowl.github.io/schrute-bench/)**
+
 **A benchmark for AI agent orchestration systems.** Not "how smart is the model", but "how well does your system run a company".
 
-100 desks: 10 departments × 10 seniority levels, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work of the desks below it, and 10 handoffs cross departments. Each desk has a hard time limit. Three frontier LLM judges score the work on completion, quality, accuracy and handoff.
+100 desks: 10 departments × 10 seniority levels, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work of the desks below it, and 15 handoffs cross departments. Each desk has a hard time limit. Three frontier LLM judges score the work on completion, quality, accuracy and handoff.
 
 Bring any system: a multi-agent framework, an agent company platform, a single prompt, a team of interns. If it can take a JSON brief and return files, it can run Schrute-100.
 
