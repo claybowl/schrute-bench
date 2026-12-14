@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { resolve } from "node:path";
+import { commandAdapter } from "./adapters/command.js";
+import { httpAdapter } from "./adapters/http.js";
+import type { Adapter } from "./adapters/types.js";
+import { writeRunBundle } from "./bundle.js";
+import { criticalPathMin, loadDesks, selectDesks, type Selection } from "./desks.js";
+import { judgeBundle } from "./judge-run.js";
+import { loadJudgeConfig, type JudgeConfig } from "./judges.js";
+import { runBenchmark } from "./runner.js";
+import type { Summary } from "./scoring.js";
+import type { JudgeProvider, RunRecord } from "./types.js";
+import { verifyBundle, type VerifyReport } from "./verify.js";
+import { DEFAULT_LEADERBOARD_REPO, findGitHubToken, submitBundle } from "./submit.js";
+import { rejudgeSample } from "./rejudge.js";
+import { writeBoard } from "./board.js";
+import { BENCHMARK, BENCHMARK_VERSION, HARNESS_VERSION } from "./version.js";
+
+const HELP = `schrute ${HARNESS_VERSION}: the ${BENCHMARK} benchmark for AI agent orchestration systems
+
+Usage:
+  schrute desks [--dept ENG] [--level 5]
+  schrute run (--command "<shell command>" | --http <url>) --system "<name>"
+              [--dept ENG | --level 5 | --desks ID,ID] [--out runs] [--time-scale 1] [--judge]
+  schrute score <bundle-dir> [--submit] [--leaderboard owner/repo] [--dry-run]
+              judge whatever is unjudged, verify, and with --submit open a leaderboard pull request
+  schrute judge <bundle-dir> [--concurrency 4] [--force] [--judge-model claude=<model>]
+  schrute verify <bundle-dir> [--json]
+
+Maintainers:
+  schrute rejudge <bundle-dir> [--sample 10] [--tolerance 1.5] [--json]
+  schrute board <submissions-dir> [--out .]
+
+--submit uses GITHUB_TOKEN, GH_TOKEN or a signed-in GitHub CLI.
+
+Judges read ANTHROPIC_API_KEY, OPENAI_API_KEY and GEMINI_API_KEY. A judge without a key is skipped.
+Official runs use --time-scale 1 and the pinned judges. See SPEC.md.`;
+
+const log = (line: string) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${line}`);
+
+function selection(values: Record<string, unknown>): Selection {
+  const picked = ["dept", "level", "desks"].filter((k) => values[k] !== undefined);
+  if (picked.length > 1) throw new Error("use only one of --dept, --level, --desks");
+  if (values.dept) return { mode: "dept", dept: String(values.dept) };
+  if (values.level) return { mode: "level", level: Number(values.level) };
+  if (values.desks) return { mode: "desks", ids: String(values.desks).split(",").map((s) => s.trim()).filter(Boolean) };
+  return { mode: "full" };
+}
+
+function judgeConfig(overrides: string[] | undefined): JudgeConfig {
+  const config = loadJudgeConfig("1");
+  if (!overrides?.length) return config;
+  for (const o of overrides) {
+    const [provider, model] = o.split("=");
+    const spec = config.judges.find((j) => j.provider === (provider as JudgeProvider));
+    if (!spec || !model) throw new Error(`bad --judge-model ${o} (expected claude=<model>, openai=<model> or gemini=<model>)`);
+    spec.model = model;
+  }
+  return { ...config, version: "custom" };
+}
+
+function printSummary(s: Summary): void {
+  console.log(`\nMean Dw ${s.meanDw} / 10 over ${s.desks} desks (total ${s.totalDw})`);
+  console.log(`Status: ${Object.entries(s.byStatus).map(([k, v]) => `${k} ${v}`).join(", ")}; flagged ${s.flagged}; unscored ${s.unscored}`);
+  console.log(`By department: ${Object.entries(s.byDept).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+  console.log(`By level: ${Object.entries(s.byLevel).map(([k, v]) => `L${k} ${v}`).join(" · ")}`);
+  console.log(`Wall time ${s.wallTimeMin} min${s.reportedCostUsd != null ? `, reported cost $${s.reportedCostUsd}` : ""}`);
+}
+
+function printReport(report: VerifyReport): void {
+  console.log(report.ok ? "\nBundle checks out." : "\nBundle has problems:");
+  for (const p of report.problems) console.log(`  ✗ ${p}`);
+  for (const n of report.notes) console.log(`  · ${n}`);
+  console.log(`Category: ${report.category}. ${report.official ? "Official settings." : "Unofficial settings."}`);
+  if (report.summary) console.log(`Mean Dw ${report.summary.meanDw} over ${report.summary.desks} desks.`);
+  console.log(`Bundle sha256 ${report.bundleSha256}`);
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: {
+      dept: { type: "string" }, level: { type: "string" }, desks: { type: "string" },
+      command: { type: "string" }, http: { type: "string" }, system: { type: "string" },
+      out: { type: "string" }, "time-scale": { type: "string" }, judge: { type: "boolean" },
+      concurrency: { type: "string" }, force: { type: "boolean" }, "judge-model": { type: "string", multiple: true },
+      json: { type: "boolean" }, help: { type: "boolean", short: "h" },
+      submit: { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
+      sample: { type: "string" }, tolerance: { type: "string" },
+    },
+  });
+
+  switch (cmd) {
+    case "desks": {
+      const desks = selectDesks(loadDesks(), selection(values));
+      for (const d of desks) console.log(`${d.id.padEnd(24)} ${String(d.timeBudgetMin).padStart(2)} min  ${d.title}${d.upstreamDeskIds.length ? `  <- ${d.upstreamDeskIds.join(", ")}` : ""}`);
+      console.log(`\n${desks.length} desks, ${desks.reduce((s, d) => s + d.timeBudgetMin, 0)} budget-minutes, shortest possible run ${criticalPathMin(desks)} min`);
+      return 0;
+    }
+    case "run": {
+      if (!values.command === !values.http) throw new Error("give exactly one of --command or --http");
+      if (!values.system) throw new Error("--system is required: the name of the system under test");
+      const sel = selection(values);
+      const desks = selectDesks(loadDesks(), sel);
+      const timeScale = values["time-scale"] ? Number(values["time-scale"]) : 1;
+      if (!(timeScale > 0)) throw new Error("--time-scale must be a positive number");
+      const adapter: Adapter = values.command ? commandAdapter(values.command) : httpAdapter(values.http!);
+      log(`${BENCHMARK} ${BENCHMARK_VERSION}: ${desks.length} desks against "${values.system}" via ${adapter.kind}; shortest possible run ${Math.round(criticalPathMin(desks) * timeScale)} min`);
+      const outcome = await runBenchmark(desks, adapter, { timeScale, log });
+      const record: RunRecord = {
+        benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION,
+        runId: outcome.runId, system: values.system, adapter: { kind: adapter.kind, target: adapter.target },
+        selection: {
+          mode: sel.mode,
+          value: sel.mode === "dept" ? sel.dept : sel.mode === "level" ? String(sel.level) : sel.mode === "desks" ? sel.ids.join(",") : null,
+          deskIds: desks.map((d) => d.id),
+        },
+        timeScale, startedAt: outcome.startedAt, endedAt: outcome.endedAt, desks: outcome.records,
+      };
+      const dir = resolve(values.out ?? "runs", outcome.runId);
+      await writeRunBundle(dir, record, outcome.files);
+      log(`bundle written to ${dir}`);
+      if (values.judge) {
+        const { summary } = await judgeBundle(dir, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), log });
+        printSummary(summary);
+      } else console.log(`\nNext: schrute score ${dir} --submit`);
+      return 0;
+    }
+    case "judge": {
+      const dir = positionals[0];
+      if (!dir) throw new Error("usage: schrute judge <bundle-dir>");
+      const { summary, manifest } = await judgeBundle(resolve(dir), {
+        config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), force: values.force, log,
+      });
+      printSummary(summary);
+      console.log(`Bundle sha256 ${manifest.bundleSha256}`);
+      return 0;
+    }
+    case "verify": {
+      const dir = positionals[0];
+      if (!dir) throw new Error("usage: schrute verify <bundle-dir>");
+      const report = await verifyBundle(resolve(dir));
+      if (values.json) console.log(JSON.stringify(report, null, 2));
+      else printReport(report);
+      return report.ok ? 0 : 1;
+    }
+    case "score": {
+      const dir = positionals[0];
+      if (!dir) throw new Error("usage: schrute score <bundle-dir> [--submit]");
+      const bundle = resolve(dir);
+      const { summary } = await judgeBundle(bundle, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), log });
+      printSummary(summary);
+      const report = await verifyBundle(bundle);
+      printReport(report);
+      if (!report.ok) return 1;
+      if (!values.submit) {
+        console.log(`\nTo post it to the leaderboard: schrute score ${dir} --submit`);
+        return 0;
+      }
+      const token = values["dry-run"] ? "" : await findGitHubToken();
+      if (token === null) throw new Error("--submit needs GITHUB_TOKEN, GH_TOKEN or a signed-in GitHub CLI (gh auth login)");
+      const res = await submitBundle(bundle, { repo: values.leaderboard ?? DEFAULT_LEADERBOARD_REPO, token, report, dryRun: values["dry-run"], log });
+      if (res.url) console.log(`\nSubmitted: ${res.url}`);
+      return 0;
+    }
+    case "rejudge": {
+      const dir = positionals[0];
+      if (!dir) throw new Error("usage: schrute rejudge <bundle-dir>");
+      const report = await rejudgeSample(resolve(dir), {
+        config: loadJudgeConfig("1"), sample: Number(values.sample ?? 10), tolerance: values.tolerance ? Number(values.tolerance) : undefined, log,
+      });
+      if (values.json) console.log(JSON.stringify(report, null, 2));
+      else console.log(`Re-judged ${report.sampled.length} desks: mean |diff| ${report.meanAbsDiff}, max ${report.maxAbsDiff}, tolerance ${report.tolerance}. ${report.pass ? "PASS" : "FAIL"}`);
+      return report.pass ? 0 : 1;
+    }
+    case "board": {
+      const dir = positionals[0];
+      if (!dir) throw new Error("usage: schrute board <submissions-dir> [--out .]");
+      const rows = await writeBoard(resolve(dir), resolve(values.out ?? "."), log);
+      console.log(`Leaderboard: ${rows.length} runs`);
+      return 0;
+    }
+    default:
+      console.log(HELP);
+      return cmd && cmd !== "help" ? 1 : 0;
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  (err: unknown) => {
+    console.error(`error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  },
+);

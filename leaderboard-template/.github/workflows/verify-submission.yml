@@ -1,0 +1,89 @@
+# Checks a leaderboard submission PR: the bundle verifies, and a random sample of desks
+# re-judged with our own keys agrees with the scores the submitter claims.
+#
+# Security: this runs on pull_request_target so it can use our judge keys on PRs from forks.
+# It therefore NEVER runs code from the PR. The PR's files are checked out into ./pr as data,
+# and only the harness from our own repo (pinned ref) reads them.
+name: Verify submission
+
+on:
+  pull_request_target:
+    paths: ["submissions/**"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  HARNESS_REPO: claybowl/schrute-bench   # [Prototype Placeholder] until the harness repo is public
+  HARNESS_REF: main                      # pin to a release tag before launch
+  SAMPLE: "10"
+  TOLERANCE: "1.5"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the PR only adds one bundle under submissions/
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files?per_page=100" > files.json
+          bad=$(jq -r '.[] | select((.filename | startswith("submissions/") | not) or .status != "added") | .filename' files.json)
+          if [ -n "$bad" ]; then echo "PR may only add new files under submissions/:"; echo "$bad"; exit 1; fi
+          dirs=$(jq -r '.[].filename | split("/")[0:3] | join("/")' files.json | sort -u)
+          if [ "$(echo "$dirs" | wc -l)" -ne 1 ]; then echo "PR must add exactly one bundle folder:"; echo "$dirs"; exit 1; fi
+          echo "bundle=$dirs" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the submitted bundle (data only, never executed)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          persist-credentials: false
+          sparse-checkout: ${{ steps.scope.outputs.bundle }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the harness from our repo
+        env:
+          HARNESS_TOKEN: ${{ secrets.HARNESS_TOKEN }}   # only needed while the harness repo is private
+        run: |
+          url="https://github.com/${HARNESS_REPO}"
+          if [ -n "$HARNESS_TOKEN" ]; then url="https://x-access-token:${HARNESS_TOKEN}@github.com/${HARNESS_REPO}"; fi
+          git clone --depth 1 --branch "$HARNESS_REF" "$url" harness
+          cd harness && npm ci && npm run build
+
+      - name: Verify the bundle
+        run: node harness/dist/src/cli.js verify "pr/${{ steps.scope.outputs.bundle }}" --json | tee verify.json
+
+      - name: Re-judge a sample of desks
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node harness/dist/src/cli.js rejudge "pr/${{ steps.scope.outputs.bundle }}" --sample "$SAMPLE" --tolerance "$TOLERANCE" --json | tee rejudge.json
+
+      - name: Post the result on the PR
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "### Submission check"
+            if [ -s verify.json ]; then
+              jq -r '"- Verify: " + (if .ok then "✅ passes" else "❌ " + (.problems | join("; ")) end) + "\n- Category: " + .category + ", " + (if .official then "official" else "unofficial" end) + " settings\n- Mean Dw: " + ((.summary.meanDw // "n/a") | tostring)' verify.json
+            fi
+            if [ -s rejudge.json ]; then
+              jq -r '"- Re-judged " + (.sampled | length | tostring) + " desks: mean |diff| " + (.meanAbsDiff | tostring) + " (tolerance " + (.tolerance | tostring) + ") " + (if .pass then "✅" else "❌" end)' rejudge.json
+            fi
+            echo ""
+            echo "_A maintainer merges after review._"
+          } > comment.md
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -F body=@comment.md
