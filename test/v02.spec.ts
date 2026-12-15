@@ -113,7 +113,7 @@ describe("submit and board", () => {
       const body = init.body ? JSON.parse(String(init.body)) : null;
       const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
       if (path === "/user") return json({ login: "tester" });
-      if (path.endsWith("/forks")) return json({ full_name: "tester/schrute-leaderboard" }, 202);
+      if (path.endsWith("/forks")) return json({ full_name: "tester/schrute-bench" }, 202);
       if (path.includes("/git/ref/heads/main")) return json({ object: { sha: "basesha" } });
       if (path.includes("/git/commits/basesha")) return json({ tree: { sha: "basetree" } });
       if (path.endsWith("/merge-upstream")) return json({});
@@ -126,15 +126,15 @@ describe("submit and board", () => {
       if (path.endsWith("/git/refs")) return json({}, 201);
       if (path.endsWith("/pulls")) {
         prBody = body;
-        return json({ html_url: "https://github.com/org/schrute-leaderboard/pull/1" }, 201);
+        return json({ html_url: "https://github.com/org/schrute-bench/pull/1" }, 201);
       }
       return json({ message: "unexpected" }, 404);
     }) as unknown as typeof fetch;
 
-    const res = await submitBundle(dir, { repo: "org/schrute-leaderboard", token: "t", report, fetchImpl: gh });
-    expect(res.url).toBe("https://github.com/org/schrute-leaderboard/pull/1");
-    expect(calls).toContain("POST /repos/org/schrute-leaderboard/forks");
-    expect(calls.filter((c) => c.startsWith("POST /repos/tester/schrute-leaderboard/git/blobs"))).toHaveLength(treePaths.length);
+    const res = await submitBundle(dir, { repo: "org/schrute-bench", token: "t", report, fetchImpl: gh });
+    expect(res.url).toBe("https://github.com/org/schrute-bench/pull/1");
+    expect(calls).toContain("POST /repos/org/schrute-bench/forks");
+    expect(calls.filter((c) => c.startsWith("POST /repos/tester/schrute-bench/git/blobs"))).toHaveLength(treePaths.length);
     expect(treePaths.every((p) => p.startsWith("submissions/acme-agents-v2/"))).toBe(true);
     expect(treePaths.some((p) => p.endsWith("/manifest.json"))).toBe(true);
     expect(prBody.head).toMatch(/^tester:submit\/acme-agents-v2-/);

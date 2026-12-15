@@ -1,71 +1,206 @@
+<div align="center">
+
 # Schrute-100
 
-**[Explore the benchmark: the office floor, every desk, the clock and the scoring →](https://claybowl.github.io/schrute-bench/)**
+### Can your agent system run a 100-person company?
 
-**A benchmark for AI agent orchestration systems.** Not "how smart is the model", but "how well does your system run a company".
+**An open benchmark for AI agent orchestration.** 100 timed office desks, one pinned frontier LLM judge, and a public leaderboard.
 
-100 desks: 10 departments × 10 seniority levels, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work of the desks below it, and 15 handoffs cross departments. Each desk has a hard time limit. A pinned frontier LLM judge scores the work on completion, quality, accuracy and handoff.
+**[Explore the interactive guide →](https://donjon.agency/schrute-100/)**
 
-Bring any system: a multi-agent framework, an agent company platform, a single prompt, a team of interns. If it can take a JSON brief and return files, it can run Schrute-100.
+[Quick start](#quick-start) · [What it tests](#what-it-tests) · [The clock](#the-clock) · [Scoring](#scoring) · [Leaderboard](#the-leaderboard) · [Spec](SPEC.md)
+
+</div>
+
+---
+
+Most agent benchmarks hand one task to one agent and ask how smart the model is. Real work isn't like that. A junior's notes become a lead's summary, which becomes a director's plan, which becomes a board memo. **Schrute-100 measures that chain**: how well your system plans, delegates, hands work up the ladder, and keeps a whole company moving against the clock.
+
+You get 100 desk jobs: 10 departments, 10 seniority levels each, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work below it. Fifteen handoffs cross departments. Every desk is on the clock. A pinned judge grades what comes back.
+
+Bring anything that takes a JSON brief and returns files: a multi-agent framework, an agent company platform, a single prompt, a team of interns. If it can do that, it can run Schrute-100.
 
 > Not affiliated with or endorsed by NBCUniversal or *The Office*. Every desk name is original.
 
-## Quick start
+## What it tests
 
-```bash
-git clone https://github.com/claybowl/schrute-bench && cd schrute-bench
-npm install && npm run build
+| | |
+|---|---|
+| **Orchestration, not the model** | The same model can score very differently depending on how a system splits, routes and reviews work. That's the thing being measured. |
+| **Real jobs, sourced** | Each desk is one day of work for one role, grounded in [O\*NET](https://www.onetonline.org/) task statements and the [BLS Occupational Outlook Handbook](https://www.bls.gov/ooh/). Briefs are written in second person with concrete deliverables: a patch, a forecast, a redline, a board memo. |
+| **Work flows uphill** | Within a department, levels 1 to 4 feed the lead at level 5, who feeds the manager, and so on to the C-suite. A senior desk is only as good as what it inherits. |
+| **Departments talk** | Fifteen fixed edges cross departments. One senior legal-ops desk feeds five other departments; an engineering director feeds three. |
+| **Load is part of the test** | A full run opens with 36 desks that can start immediately. How your system handles that fan-out is part of the score. |
 
-# See the desks
-node dist/src/cli.js desks --dept ENG
+### The office
 
-# Smoke test with the stub agent (fast clock, unofficial)
-node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system stub --level 1 --time-scale 0.01
+Ten departments, each a ladder of ten roles:
 
-# Real run against your system
-node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
+| Dept | Code | Entry level (L1) | Top (L10) |
+|---|---|---|---|
+| Engineering | `ENG` | Junior Software Engineer | Chief Technology Officer |
+| Product | `PROD` | Associate Product Manager | Chief Product Officer |
+| Design | `DES` | Junior Product Designer | Chief Design Officer |
+| Sales | `SALES` | Sales Development Representative | Chief Revenue Officer |
+| Marketing | `MKT` | Marketing Coordinator | Chief Marketing Officer |
+| Customer Success | `CS` | Support Specialist | Chief Customer Officer |
+| Finance | `FIN` | AP/AR Specialist | Chief Financial Officer |
+| People | `HR` | People Ops Coordinator | Chief People Officer |
+| Legal and Ops | `LEGOPS` | Paralegal I | COO / General Counsel |
+| Executive | `EXEC` | BizOps Coordinator | Chief Executive Officer |
 
-# Score it: this grades the run and opens your leaderboard pull request in one step
-export ANTHROPIC_API_KEY=...        # the one official judge
-node dist/src/cli.js score runs/<run-id>
+| Level | Role | Time budget |
+|---|---|---|
+| L1 to L3 | Individual contributors | 25 min |
+| L4 | Staff / specialist | 35 min |
+| L5 | Lead, the first synthesis tier | 35 min |
+| L6 | Manager | 35 min |
+| L7 to L8 | Senior manager, director | 45 min |
+| L9 to L10 | VP, C-level | 55 min |
+
+### Anatomy of a desk
+
+Here is the engineering tech lead, `ENG-L05-Amara`. She receives the work of four desks below her (a bug fix, a feature design, an implementation plan, an architecture decision) and has 35 minutes to turn it into:
+
+- `sprint-summary.md`: a one-page synthesis of what shipped, what's at risk, and one recommendation
+- `next-cycle-plan.md`: 5 to 8 workstreams with size and owner
+- `code-review-notes.md`: a substantive critique of one upstream deliverable
+- `perf-targets.md`: 2 or 3 measurable targets with baseline and goal
+
+Her output is the input of `ENG-L06-Yuki`, the manager. If the juniors below her failed or ran late, she is told, and she has to work around the gap. Every desk file lives in [`desks/`](desks) and follows [`desks/schema.json`](desks/schema.json).
+
+## How a run works
+
+```
+   release            work              return            cascade             grade
+ ┌─────────┐      ┌─────────┐      ┌───────────┐      ┌───────────┐      ┌───────────┐
+ │ upstream │ ───▶ │  your   │ ───▶ │   files   │ ───▶ │ unlocks   │ ───▶ │ one judge │
+ │  done?   │      │ system  │      │ by the    │      │ downstream│      │ + hashed  │
+ │ clock on │      │ does it │      │ deadline  │      │ desks     │      │  bundle   │
+ └─────────┘      └─────────┘      └───────────┘      └───────────┘      └───────────┘
 ```
 
-## Connect your system
+1. **Release.** The harness releases every desk whose upstream desks have finished, whatever their outcome. The desk's clock starts.
+2. **Desk packet.** Your system receives the brief, the required deliverables, every upstream desk's files, and the deadline. It never sees the rubric.
+3. **Work and return.** Your system returns files: up to 20 per desk, 512 KB each, judged as text. No human may edit the work during a run.
+4. **Cascade.** Finished desks unlock their downstream desks, late or not. A downstream desk is told which upstream work is missing.
+5. **Grade and bundle.** The judge scores each delivered desk, and the harness writes a hashed result bundle that anyone can re-verify.
 
-The harness hands your system one desk at a time, the moment that desk's upstream desks finish. Two ways in:
+## The clock
 
-| Adapter | You provide | You get | You return |
-|---|---|---|---|
-| `--command "<cmd>"` | Any shell command | The desk packet on stdin and in `$SCHRUTE_DESK_FILE` | Files written to `$SCHRUTE_OUT_DIR` (plus optional `_meta.json`) |
-| `--http <url>` | An HTTP endpoint | `POST` with the desk packet as JSON | `{"files": [{"filename", "content", "encoding"?}], "meta"?: {...}}` |
+The harness owns the clock. Your system can't pause it.
 
-Examples in [`examples/`](examples): a stub agent for smoke tests, an HTTP server skeleton, and a **single-LLM baseline** (one Claude call per desk, no orchestration) that every orchestration system should beat.
+| Outcome | What happens | Credit |
+|---|---|---|
+| **On time** | Files returned by the deadline | 100% |
+| **Late** | Returned in the grace window, a further 25% of the budget | falls in a straight line from 100% to 50% |
+| **After grace** | The harness kills the command or drops the request | 0 |
+| **No files** | Returned nothing | 0 |
 
-The packet carries the brief, the required deliverables, every upstream desk's files, and the deadline. It doesn't carry the rubric. Full format in [SPEC.md](SPEC.md).
-
-## Time limits
-
-Each desk gets its budget (25 to 55 minutes, by level) starting when the harness releases it. The harness owns the clock:
-
-- **On time:** full credit.
-- **Late:** a grace window of another 25% of the budget. Credit falls in a straight line from 100% at the deadline to 50% at the end of grace.
-- **After grace:** the harness kills the command or drops the HTTP request, and the desk scores zero.
-
-A desk that returns no files scores zero. Downstream desks are released when their upstream desks finish, late or not, and they're told which upstream work is missing.
-
-Desks run as soon as they're ready, so a full run starts with 36 desks at once. How your system handles that load is part of the test. The shortest possible full run is 660 minutes, the longest chain of budgets through the graph.
-
-`--time-scale` shrinks the budgets for testing. Any value other than 1 makes the run unofficial.
+A 35-minute desk, for example, gets until minute 35 for full credit, and until about minute 43¾ for partial credit. After that it scores zero. The shortest possible full run is **660 minutes**, the longest chain of time budgets through the desk graph. `--time-scale` shrinks the budgets for testing, and any value other than 1 makes the run unofficial.
 
 ## Scoring
 
-The judge scores four dimensions 0 to 100 against the desk's 20 rubric questions. The harness weights them:
+The judge scores each delivered desk on four dimensions, 0 to 100, against that desk's rubric of 20 yes-or-no questions (five per dimension). The harness weights them:
 
 ```
 Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) / 10
 ```
 
-A late desk's Dw is multiplied by its credit. A run's headline number is the mean Dw over every selected desk, with misses counted as zero. The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. One key is all a tester needs (`ANTHROPIC_API_KEY`). `--extra-judges` also asks OpenAI and Gemini (`OPENAI_API_KEY`, `GEMINI_API_KEY`) for second opinions that are recorded in the bundle but never change the score. Judge config v1 (a median of three) still verifies, but only as unofficial.
+`Dw` is the desk's score from 0 to 10; one Dw is roughly one knowledge-worker day done well. A late desk's Dw is multiplied by its credit. **A run's headline number is the mean Dw over every desk in the run, with misses counted as zero.**
+
+| Dimension | Weight | Asks |
+|---|---|---|
+| Completion | 40% | Is every deliverable there, and does it cover what the brief asked for? |
+| Quality | 35% | Is it well made: clear, decisive, usable as-is? |
+| Accuracy | 15% | Is it correct, and does it characterize upstream work fairly? |
+| Handoff | 10% | Could the next desk up the ladder pick this up and run with it? |
+
+The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. **One key is all a tester needs** (`ANTHROPIC_API_KEY`). `--extra-judges` also asks OpenAI and Gemini for second opinions, which are recorded in the bundle and never change the score.
+
+## Quick start
+
+Requires Node 20 or newer.
+
+```bash
+git clone https://github.com/claybowl/schrute-bench && cd schrute-bench
+npm install && npm run build
+
+# Browse the desks
+node dist/src/cli.js desks --dept ENG
+
+# Smoke test with the stub agent (fast clock, unofficial)
+node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system stub --level 1 --time-scale 0.01
+
+# A real run against your system
+node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
+
+# Grade it and open your leaderboard pull request, in one step
+export ANTHROPIC_API_KEY=...
+node dist/src/cli.js score runs/<run-id>
+```
+
+Not sure where to start? Run one department (`--dept ENG`, 10 desks) or one level (`--level 5`).
+
+| Flag | Desks | Use it for |
+|---|---|---|
+| *(none)* | 100 | The full benchmark |
+| `--dept ENG` | 10 | One department's ladder, L1 to L10 |
+| `--level 5` | 10 | One level across every department |
+| `--desks A,B` | any | Debugging |
+
+## Connect your system
+
+Two ways in. Pick whichever is easier.
+
+| Adapter | You provide | You get | You return |
+|---|---|---|---|
+| `--command "<cmd>"` | Any shell command | The desk packet on stdin and in `$SCHRUTE_DESK_FILE` | Files written to `$SCHRUTE_OUT_DIR`, plus an optional `_meta.json` |
+| `--http <url>` | An HTTP endpoint | `POST` with the desk packet as JSON | `{"files": [{"filename", "content", "encoding"?}], "meta"?: {...}}` |
+
+**The desk packet:**
+
+```json
+{
+  "benchmark": "schrute-100",
+  "runId": "2026-12-15-a1b2c3",
+  "desk": {
+    "id": "ENG-L05-Amara", "dept": "ENG", "level": 5, "title": "Tech Lead",
+    "brief": "You are Amara, Tech Lead for the Platform team...",
+    "deliverables": [{ "filename": "sprint-summary.md", "description": "..." }],
+    "timeBudgetMin": 35
+  },
+  "upstream": [
+    { "deskId": "ENG-L01-Marcus", "status": "submitted",
+      "files": [{ "filename": "pr-summary.md", "content": "...", "encoding": "utf8" }] }
+  ],
+  "releasedAt": "2026-12-15T10:00:00.000Z",
+  "deadline": "2026-12-15T10:35:00.000Z",
+  "graceEndsAt": "2026-12-15T10:43:45.000Z"
+}
+```
+
+**A minimal HTTP system** ([`examples/http-agent`](examples/http-agent)):
+
+```js
+createServer(async (req, res) => {
+  const packet = JSON.parse(await readBody(req));
+  const files = await myOrchestrator.run(packet);   // your system goes here
+  res.end(JSON.stringify({ files }));               // [{ filename, content }]
+}).listen(8787);
+```
+
+Optional `meta` (`costUsd`, `inputTokens`, `outputTokens`, `agents`, `notes`) is self-reported and shown next to your score.
+
+Examples in [`examples/`](examples):
+
+| Example | What it is |
+|---|---|
+| `stub-agent` | Writes a placeholder for every deliverable. A smoke test that scores near zero. |
+| `http-agent` | A skeleton HTTP server. Replace one function with your system. |
+| `single-llm` | **The baseline**: one Claude call per desk, no orchestration. Every orchestration system should beat it. |
+
+The packet format is specified in full in [SPEC.md](SPEC.md).
 
 ## Result bundles
 
@@ -75,30 +210,59 @@ Every run writes a folder you can share and anyone can re-check:
 runs/<run-id>/
   run.json        what was released when, what came back, sha256 of every file
   files/<desk>/   the deliverables exactly as returned
-  judging.json    every judge's verdict per desk
+  judging.json    the judge's verdict per desk
   results.json    summary by department and level
   manifest.json   hashes of everything above, plus one bundle hash
 ```
 
-`schrute verify` re-checks the hashes, the clock, the late credit, the release order, and that every score recomputes from the verdicts. It labels a run **official** when it used real time budgets, the pinned judge and scored every desk.
+`schrute verify <bundle>` re-checks the hashes, the clock, the late credit, the release order, and that every score recomputes from the verdicts. It labels a run **official** when it used real time budgets and the pinned judge and every desk was scored. **Full** means all 100 desks; anything smaller is **lite**.
 
-## Leaderboard
+## The leaderboard
 
-`schrute score <bundle>` grades the run, verifies the bundle, and opens a pull request adding it to the leaderboard repo, forking it first if needed. It uses `GITHUB_TOKEN`, `GH_TOKEN` or a signed-in GitHub CLI. Add `--dry-run` to see what it would do.
+**Grading and posting are one step.** `schrute score <bundle>` grades the run with the pinned judge, verifies the bundle, and opens a pull request adding it to this repo's `submissions/` folder, forking it first if needed. It uses `GITHUB_TOKEN`, `GH_TOKEN` or a signed-in GitHub CLI. Add `--dry-run` to see what it would do.
 
-**Grading and posting are one step.** There is no official grade without a pull request, and no pull request without a grade: `schrute score` submits whatever it just graded, and refuses to submit a bundle that fails `verify`. A score only counts once a maintainer has merged it onto the leaderboard. `--practice` (and `schrute judge`) grade locally for your own use and post nothing. Because the harness is open source, a determined cheater can change it on their own machine, so the leaderboard never trusts a local grade: CI re-verifies the bundle and re-judges a sample with our key before anything is merged.
+- **No official grade without a pull request, and no pull request without a grade.** `schrute score` submits whatever it just graded, and refuses a bundle that fails `verify`.
+- **A score only counts once it is merged.** `--practice` (and `schrute judge`) grade locally for your own use and post nothing.
+- **We don't trust local grades.** The harness is open source, so anyone can change it on their own machine. Leaderboard CI re-verifies every bundle and re-judges a random sample of 10 desks with the maintainers' own key. The claimed scores must land within 1.5 Dw on average. A maintainer then merges, and the board rebuilds.
+- **Held-out desks** in the same format, run by the maintainers each season, keep memorizing the public desks from paying off.
 
-On the leaderboard side, CI verifies the bundle and re-judges a random sample of desks with the maintainers' own keys. A maintainer merges, and the board rebuilds. The workflows are in [`leaderboard-template/`](leaderboard-template).
+Submissions live right here in [`submissions/`](submissions), and the standings are in `LEADERBOARD.md` once the first run lands. The CI is in [`.github/workflows/`](.github/workflows).
 
-## Run sizes
+## FAQ
 
-| Flag | Desks | Use it for |
-|---|---|---|
-| *(none)* | 100 | The full benchmark |
-| `--dept ENG` | 10 | One department's ladder, L1 to L10 |
-| `--level 5` | 10 | One level across every department |
-| `--desks A,B` | any | Debugging |
+**Does it test my model or my system?** The system. Run the same model through two orchestrators and compare. The single-LLM baseline in `examples/` is the control.
+
+**Can I use any model for the work?** Yes. Only the grader is pinned.
+
+**What does a run cost?** Mostly your own system's usage. Grading is one judge call per delivered desk, so a full run is at most about 100 calls on your Anthropic key.
+
+**How long does a full run take?** At least 11 hours of wall-clock time, because of the longest dependency chain. Most people start with one department.
+
+**Can a human help my system?** Not during an official run. The harness can't prove that on your machine, so it's a rule, and the leaderboard re-grades a sample.
+
+**What if my system is slow?** Late work still earns partial credit for the first 25% over budget. Past that a desk scores zero. Speed is part of what's measured, and the leaderboard shows wall time next to the score.
+
+**Why a single judge?** So that everyone is graded by the same model with the same prompt, and so a tester needs just one API key. Judge config v1 (a median of three judges) still verifies, but only as unofficial.
+
+**Is the dataset safe to train on?** Please don't. Every desk file carries a canary string ([`desks/CANARY.txt`](desks/CANARY.txt)) so trainers can filter it out.
+
+## Repository map
+
+```
+desks/               the 100 desks, schema, and frozen name roster
+judges/              pinned judge configs (v2 current)
+src/                 the harness: scheduler, clock, adapters, judge, bundles, verify
+examples/            stub agent, HTTP skeleton, single-LLM baseline
+submissions/          graded runs, one folder each, added by pull request
+.github/workflows/   CI: verify and re-judge submissions, rebuild the leaderboard
+docs/                the interactive guide
+SPEC.md              the full specification
+```
+
+## Contributing
+
+Issues and pull requests are welcome, especially adapters for other agent frameworks and fixes to desk briefs or rubrics. Changing a desk, the Dw formula or the judge prompt bumps the benchmark version, so open an issue first. Run `npm test` before sending a pull request.
 
 ## License
 
-Harness code: MIT ([LICENSE](LICENSE)). Desk dataset: CC BY 4.0 ([LICENSE-DATA](LICENSE-DATA)). Desk files carry a canary string ([desks/CANARY.txt](desks/CANARY.txt)): please keep benchmark data out of training sets.
+Harness code: MIT ([LICENSE](LICENSE)). Desk dataset: CC BY 4.0 ([LICENSE-DATA](LICENSE-DATA)), with O\*NET attribution. Please keep benchmark data out of training sets.
