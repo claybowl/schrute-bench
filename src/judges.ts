@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 /**
  * Frontier LLM judges. Each judge reads the desk's brief, deliverable list and rubric plus every
  * file the system returned, and scores four dimensions 0-100. Models, roles and the prompt are
@@ -181,6 +182,33 @@ async function post(call: Call, fetchImpl: typeof fetch) {
     // keep text for the error
   }
   return { ok: res.ok, status: res.status, json, text };
+}
+
+/**
+ * Judge through the signed-in Claude Code CLI (`claude -p`), which uses the person's Claude
+ * subscription instead of an API key. Same pinned model, same prompt, no tools, no session saved.
+ */
+export async function runJudgeViaClaudeCode(spec: JudgeSpec, prompt: string, bin = "claude"): Promise<JudgeVerdict> {
+  const system = `${spec.role} You are scoring work for a benchmark; be calibrated and specific.`;
+  const args = ["-p", "--model", spec.model, "--system-prompt", system, "--tools", "", "--no-session-persistence", "--output-format", "json"];
+  const out = await new Promise<string>((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), 10 * 60_000);
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    child.on("error", (e) => (clearTimeout(timer), reject(new Error(`could not start \`${bin}\`: ${e.message}`))));
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      code === 0 ? resolve(stdout) : reject(new Error(`claude exited ${code}: ${(stderr || stdout).slice(0, 200)}`));
+    });
+    child.stdin.end(prompt);
+  });
+  const json = JSON.parse(out) as { result?: string; is_error?: boolean; usage?: unknown; total_cost_usd?: number };
+  if (json.is_error) throw new Error(`claude reported an error: ${String(json.result).slice(0, 200)}`);
+  const { scores, notes } = parseScores(json.result ?? "");
+  return { judge: spec.provider, model: spec.model, scores, notes, usage: { backend: "claude-code", usage: json.usage ?? null, costUsd: json.total_cost_usd ?? null } };
 }
 
 /** Run one judge. Errors carry the provider's message, never the key. */

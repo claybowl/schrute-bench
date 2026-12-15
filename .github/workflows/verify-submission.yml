@@ -73,7 +73,7 @@ jobs:
           {
             echo "### Submission check"
             if [ -s verify.json ]; then
-              jq -r '"- Verify: " + (if .ok then "✅ passes" else "❌ " + (.problems | join("; ")) end) + "\n- Category: " + .category + ", " + (if .official then "official" else "unofficial" end) + " settings\n- Mean Dw: " + ((.summary.meanDw // "n/a") | tostring)' verify.json
+              jq -r '"- Verify: " + (if .ok then "✅ passes" else "❌ " + (.problems | join("; ")) end) + "\n- Division: " + .division + "\n- Category: " + .category + ", " + (if .official then "official" else "unofficial" end) + " settings\n- Mean Dw: " + ((.summary.meanDw // "n/a") | tostring)' verify.json
             fi
             if [ -s rejudge.json ]; then
               jq -r '"- Re-judged " + (.sampled | length | tostring) + " desks: mean |diff| " + (.meanAbsDiff | tostring) + " (tolerance " + (.tolerance | tostring) + ") " + (if .pass then "✅" else "❌" end)' rejudge.json

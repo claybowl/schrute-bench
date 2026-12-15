@@ -9,13 +9,15 @@ export const RULES = [
   "You are being evaluated by the Schrute-100 benchmark. Do the work in the brief as the named employee.",
   "Return every deliverable as a file with the exact filename listed. Files must be readable text: for spreadsheet, slide or document deliverables (.xlsx, .pptx, .docx, .pdf) return a text equivalent (Markdown or CSV) under the same filename.",
   "Upstream desks' work is attached under `upstream`. Use it: handoffs are scored. A desk marked timeout, empty or error delivered nothing; work around the gap and say so.",
-  "The deadline is enforced by the harness. Work returned after `deadline` and before `graceEndsAt` is accepted at reduced credit (100% falling to 50%). After `graceEndsAt` the harness stops waiting and the desk scores zero. No human may edit the work.",
+  "In the Open division there is no deadline: take the time you need. In the Timed division the deadline is enforced by the harness. Work returned after `deadline` and before `graceEndsAt` is accepted at reduced credit (100% falling to 50%). After `graceEndsAt` the harness stops waiting and the desk scores zero. No human may edit the work.",
 ].join("\n");
 
 export interface RunOptions {
   runId?: string;
   /** Multiplier on every desk's time budget. 1 is the official setting. */
   timeScale?: number;
+  /** Open division: no deadlines, no late credit, no timeout. Elapsed time is still recorded. */
+  untimed?: boolean;
   log?: (line: string) => void;
   now?: () => number;
 }
@@ -47,6 +49,7 @@ export async function runBenchmark(desks: Desk[], adapter: Adapter, opts: RunOpt
   const now = opts.now ?? Date.now;
   const log = opts.log ?? (() => {});
   const timeScale = opts.timeScale ?? 1;
+  const untimed = opts.untimed ?? false;
   const runId = opts.runId ?? `${new Date(now()).toISOString().slice(0, 10)}-${randomBytes(3).toString("hex")}`;
   const selected = new Set(desks.map((d) => d.id));
   const byId = new Map(desks.map((d) => [d.id, d]));
@@ -68,7 +71,7 @@ export async function runBenchmark(desks: Desk[], adapter: Adapter, opts: RunOpt
       deadline: new Date(deadlineMs).toISOString(),
       graceEndsAt: new Date(graceMs).toISOString(),
       finishedAt: new Date(finishedMs).toISOString(),
-      credit: isDelivered(status) ? lateCredit(finishedMs, deadlineMs, graceMs) : 0,
+      credit: isDelivered(status) ? (untimed ? 1 : lateCredit(finishedMs, deadlineMs, graceMs)) : 0,
       elapsedMs: finishedMs - releasedAtMs,
       files: out.map((f) => ({ filename: f.filename, bytes: f.content.length, sha256: sha256(f.content) })),
       meta,
@@ -111,16 +114,18 @@ export async function runBenchmark(desks: Desk[], adapter: Adapter, opts: RunOpt
     };
     log(`released  ${desk.id} (budget ${desk.timeBudgetMin} min${timeScale !== 1 ? ` x${timeScale}` : ""})`);
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort();
-      finish(desk, releasedAtMs, deadlineMs, graceMs, "timeout", [], null, "grace window ended");
-    }, graceMs - releasedAtMs);
+    const timer = untimed
+      ? setTimeout(() => {}, 0)
+      : setTimeout(() => {
+          controller.abort();
+          finish(desk, releasedAtMs, deadlineMs, graceMs, "timeout", [], null, "grace window ended");
+        }, graceMs - releasedAtMs);
     adapter.run(packet, controller.signal).then(
       (res) => {
         clearTimeout(timer);
         const t = now();
-        if (t > graceMs) return finish(desk, releasedAtMs, deadlineMs, graceMs, "timeout", [], res.meta, "returned after the grace window");
-        const status: DeskStatus = !res.files.length ? "empty" : t > deadlineMs ? "late" : "submitted";
+        if (!untimed && t > graceMs) return finish(desk, releasedAtMs, deadlineMs, graceMs, "timeout", [], res.meta, "returned after the grace window");
+        const status: DeskStatus = !res.files.length ? "empty" : !untimed && t > deadlineMs ? "late" : "submitted";
         finish(desk, releasedAtMs, deadlineMs, graceMs, status, res.files, res.meta, null);
       },
       (err: unknown) => {

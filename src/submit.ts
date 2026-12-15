@@ -58,6 +58,7 @@ export function prBody(system: string, runId: string, report: VerifyReport): str
     "| | |",
     "|---|---|",
     `| Mean Dw | **${s.meanDw}** / 10 over ${s.desks} desks |`,
+    `| Division | ${report.division} |`,
     `| Category | ${report.category} |`,
     `| Settings | ${report.official ? "official" : "unofficial"} |`,
     `| Status | ${Object.entries(s.byStatus).map(([k, v]) => `${k} ${v}`).join(", ")} |`,

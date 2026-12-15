@@ -99,6 +99,13 @@ The harness owns the clock. Your system can't pause it.
 
 A 35-minute desk, for example, gets until minute 35 for full credit, and until about minute 43¾ for partial credit. After that it scores zero. The shortest possible full run is **660 minutes**, the longest chain of time budgets through the desk graph. `--time-scale` shrinks the budgets for testing, and any value other than 1 makes the run unofficial.
 
+### Two divisions: Timed and Open
+
+- **Timed** is the default: the clock above, enforced. Only Timed runs can take the Timed podium.
+- **Open** (`schrute run ... --untimed`): no deadlines, no late credit, no timeouts. The harness still records how long every desk took, and the board shows it. Same judge, same rubric, same verification, but Open scores sit on their own board and are not comparable with Timed scores.
+
+Open is for teams whose systems are slow today and want an honest score anyway. Run it again Timed whenever you are ready.
+
 ## Scoring
 
 The judge scores each delivered desk on four dimensions, 0 to 100, against that desk's rubric of 20 yes-or-no questions (five per dimension). The harness weights them:
@@ -116,7 +123,7 @@ Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10)
 | Accuracy | 15% | Is it correct, and does it characterize upstream work fairly? |
 | Handoff | 10% | Could the next desk up the ladder pick this up and run with it? |
 
-The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. **One key is all a tester needs** (`ANTHROPIC_API_KEY`). `--extra-judges` also asks OpenAI and Gemini for second opinions, which are recorded in the bundle and never change the score.
+The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. **No API key needed if you have a Claude subscription:** run `schrute score <bundle> --claude-code` and the judge runs through your signed-in [Claude Code](https://claude.com/claude-code) (`claude -p`, same pinned model and prompt, no tools). Prefer a key? Set `ANTHROPIC_API_KEY` instead. `--extra-judges` also asks OpenAI and Gemini for second opinions, which are recorded in the bundle and never change the score.
 
 ## Quick start
 

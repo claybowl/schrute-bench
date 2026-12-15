@@ -96,6 +96,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 .pl .nm{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:clamp(24px,3vw,36px);overflow-wrap:anywhere}
 .pl .mt{font-size:14px;opacity:.75;margin-top:4px}
 .pl.empty{opacity:.45}.pl.empty .big{color:inherit}
+.podium .tabs{display:flex;gap:8px;margin:16px 0}.podium .tabs button{font:inherit;font-weight:700;padding:8px 18px;border:2px solid currentColor;background:none;color:inherit;cursor:pointer;opacity:.6}.podium .tabs button[aria-pressed=true]{background:var(--bg);color:var(--ink);opacity:1}
 .podium code{background:rgb(255 255 255/.16);color:inherit}
 .podium .cta{margin-top:28px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .podium .cta a{background:var(--red);color:#fff;text-decoration:none;font-weight:600;border-radius:99px;padding:12px 20px}
@@ -112,6 +113,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 <section class="podium" id="podium" aria-label="Leaderboard"><div class="wrap">
   <p class="kick">Leaderboard</p>
   <h2>Who runs the best company?</h2>
+  <div class="tabs" role="group" aria-label="Division"><button id="tabTimed" aria-pressed="true">Timed</button><button id="tabOpen" aria-pressed="false">Open</button></div>
   <p id="podnote">Mean Dw out of 10 over a full 100-desk run. Every score here was graded by the pinned judge, re-verified by CI, and merged by a maintainer.</p>
   <div class="steps3" id="steps3"></div>
   <div class="cta"><a href="#start">Claim the top spot</a><span class="muted" style="color:inherit;opacity:.7">Run it, then <code>schrute score</code>. Your pull request is your entry.</span></div>
@@ -313,13 +315,17 @@ const credit=document.getElementById('credit');const ro=new ResizeObserver(drawC
 fetch('desks.json').then(r=>r.json()).then(render).catch(e=>{document.getElementById('figs').textContent='Could not load desks.json: '+e.message});
 }
 
-fetch('leaderboard.json').then(r=>r.ok?r.json():[]).catch(()=>[]).then(renderBoard);
-function renderBoard(rows){
+let ALL=[],DIV='timed';
+fetch('leaderboard.json').then(r=>r.ok?r.json():[]).catch(()=>[]).then(r=>{ALL=r;renderBoard()});
+['Timed','Open'].forEach(n=>document.getElementById('tab'+n).addEventListener('click',()=>{DIV=n.toLowerCase();document.getElementById('tabTimed').setAttribute('aria-pressed',DIV==='timed');document.getElementById('tabOpen').setAttribute('aria-pressed',DIV==='open');renderBoard()}));
+function renderBoard(){
+  const rows=ALL.filter(r=>(r.division||'timed')===DIV);
+  document.getElementById('podnote').textContent=DIV==='open'?'Open division: no deadlines and no time penalty, elapsed time shown. Same judge and rubric. Not comparable with Timed scores.':'Timed division: deadlines enforced by the harness clock. Mean Dw out of 10 over a full 100-desk run, graded by the pinned judge, re-verified by CI and merged by a maintainer.';
   const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
   const full=rows.filter(r=>r.category==='full'&&r.official).sort((a,b)=>b.meanDw-a.meanDw);
   const shown=full.length?full:rows.filter(r=>r.category==='full').sort((a,b)=>b.meanDw-a.meanDw);
   const host=document.getElementById('steps3');host.textContent='';
-  if(!full.length&&shown.length)document.getElementById('podnote').textContent='No official full run yet. Showing full runs with unofficial settings.';
+  if(!full.length&&shown.length)document.getElementById('podnote').textContent+=' No official full run yet: showing full runs with unofficial settings.';
   [1,0,2].forEach(i=>{
     const r=shown[i],d=el('div','pl p'+(i+1)+(r?'':' empty'));
     d.append(el('div','rk','#'+(i+1)));
