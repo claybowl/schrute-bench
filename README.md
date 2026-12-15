@@ -209,6 +209,17 @@ Examples in [`examples/`](examples):
 
 The packet format is specified in full in [SPEC.md](SPEC.md).
 
+### Doer users
+
+The Doer Schrute Benchmark plugin (0.6.0+) has an **Export for leaderboard** button on its Run tab. Then:
+
+```bash
+node dist/src/cli.js import-doer schrute-export-<run>.json   # builds an Open-division bundle
+node dist/src/cli.js score runs/doer-<run> --claude-code     # judges it and opens the leaderboard PR
+```
+
+Doer runs have no harness clock, so they always enter the Open division.
+
 ## Result bundles
 
 Every run writes a folder you can share and anyone can re-check:

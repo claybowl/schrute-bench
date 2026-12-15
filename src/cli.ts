@@ -13,6 +13,7 @@ import type { Summary } from "./scoring.js";
 import type { JudgeProvider, RunRecord } from "./types.js";
 import { verifyBundle, type VerifyReport } from "./verify.js";
 import { DEFAULT_LEADERBOARD_REPO, findGitHubToken, submitBundle } from "./submit.js";
+import { importDoerExport } from "./import-doer.js";
 import { rejudgeSample } from "./rejudge.js";
 import { writeBoard } from "./board.js";
 import { BENCHMARK, BENCHMARK_VERSION, HARNESS_VERSION } from "./version.js";
@@ -26,6 +27,8 @@ Usage:
   schrute score <bundle-dir> [--leaderboard owner/repo] [--dry-run] [--practice]
               grade the run with the pinned judge, verify it, and open the leaderboard pull request,
               all in one step. --practice grades locally and posts nothing (no official score)
+  schrute import-doer <export.json> [--out runs]
+              turn a Doer plugin export ("Export for leaderboard" on the Run tab) into an Open-division bundle
   schrute judge <bundle-dir>   (grades locally only: a practice grade, never posted)
               [--concurrency 4] [--force] [--judge-model claude=<model>]
   schrute verify <bundle-dir> [--json]
@@ -132,6 +135,15 @@ async function main(argv: string[]): Promise<number> {
       await writeRunBundle(dir, record, outcome.files);
       log(`bundle written to ${dir}`);
       console.log(`\nNext: schrute score ${dir}   (grades it and opens your leaderboard pull request)`);
+      return 0;
+    }
+    case "import-doer": {
+      const file = positionals[0];
+      if (!file) throw new Error("usage: schrute import-doer <export.json> [--out runs]");
+      const { dir, run } = await importDoerExport(resolve(file), resolve(values.out ?? "runs"));
+      const by = run.desks.reduce<Record<string, number>>((m, d) => ((m[d.status] = (m[d.status] ?? 0) + 1), m), {});
+      log(`bundle written to ${dir} (${run.desks.length} desks: ${Object.entries(by).map(([k, v]) => `${v} ${k}`).join(", ")})`);
+      console.log(`\nOpen division (Doer ran this without a harness clock). Next: schrute score ${dir} --claude-code`);
       return 0;
     }
     case "judge": {
