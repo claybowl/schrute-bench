@@ -182,7 +182,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
   </div>
   <div>
     <h3 style="margin-bottom:8px">Submit in one step</h3>
-    <p><code>schrute score &lt;bundle&gt; --submit</code> judges anything still unjudged, verifies the bundle and opens a pull request to the leaderboard. Leaderboard CI re-verifies it and re-judges a random sample of 10 desks with the maintainers' own keys; the claimed scores must land within 1.5 Dw on average. A maintainer merges.</p>
+    <p><code>schrute score &lt;bundle&gt;</code> grades the run, verifies the bundle and opens a pull request to the leaderboard, all in one step. There is no official grade without the pull request, and no pull request without a grade. Leaderboard CI re-verifies it and re-judges a random sample of 10 desks with the maintainers' own keys; the claimed scores must land within 1.5 Dw on average. A maintainer merges.</p>
     <p class="muted">Held-out desks in the same format, run by the maintainers each season, keep memorizing the public desks from paying off. Desk files carry a canary string: please keep them out of training sets.</p>
   </div>
 </div></section>
@@ -203,7 +203,7 @@ node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
 
 # Score it, and post it to the leaderboard in the same step
 export ANTHROPIC_API_KEY=...
-node dist/src/cli.js score runs/&lt;run-id&gt; --submit</code></pre></div>
+node dist/src/cli.js score runs/&lt;run-id&gt;</code></pre></div>
   <p class="muted" style="margin-top:14px">Full format and rules: <a href="https://github.com/claybowl/schrute-bench/blob/main/SPEC.md">SPEC.md</a>. Source: <a href="https://github.com/claybowl/schrute-bench">github.com/claybowl/schrute-bench</a>.</p>
 </div></section>
 

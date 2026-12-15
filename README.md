@@ -25,9 +25,9 @@ node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system
 # Real run against your system
 node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
 
-# Score it, and post it to the leaderboard in the same step
+# Score it: this grades the run and opens your leaderboard pull request in one step
 export ANTHROPIC_API_KEY=...        # the one official judge
-node dist/src/cli.js score runs/<run-id> --submit
+node dist/src/cli.js score runs/<run-id>
 ```
 
 ## Connect your system
@@ -84,7 +84,9 @@ runs/<run-id>/
 
 ## Leaderboard
 
-`schrute score <bundle> --submit` judges anything still unjudged, verifies the bundle, and opens a pull request adding it to the leaderboard repo, forking it first if needed. It uses `GITHUB_TOKEN`, `GH_TOKEN` or a signed-in GitHub CLI. Add `--dry-run` to see what it would do.
+`schrute score <bundle>` grades the run, verifies the bundle, and opens a pull request adding it to the leaderboard repo, forking it first if needed. It uses `GITHUB_TOKEN`, `GH_TOKEN` or a signed-in GitHub CLI. Add `--dry-run` to see what it would do.
+
+**Grading and posting are one step.** There is no official grade without a pull request, and no pull request without a grade: `schrute score` submits whatever it just graded, and refuses to submit a bundle that fails `verify`. A score only counts once a maintainer has merged it onto the leaderboard. `--practice` (and `schrute judge`) grade locally for your own use and post nothing. Because the harness is open source, a determined cheater can change it on their own machine, so the leaderboard never trusts a local grade: CI re-verifies the bundle and re-judges a sample with our key before anything is merged.
 
 On the leaderboard side, CI verifies the bundle and re-judges a random sample of desks with the maintainers' own keys. A maintainer merges, and the board rebuilds. The workflows are in [`leaderboard-template/`](leaderboard-template).
 

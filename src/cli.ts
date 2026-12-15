@@ -22,17 +22,19 @@ const HELP = `schrute ${HARNESS_VERSION}: the ${BENCHMARK} benchmark for AI agen
 Usage:
   schrute desks [--dept ENG] [--level 5]
   schrute run (--command "<shell command>" | --http <url>) --system "<name>"
-              [--dept ENG | --level 5 | --desks ID,ID] [--out runs] [--time-scale 1] [--judge]
-  schrute score <bundle-dir> [--submit] [--leaderboard owner/repo] [--dry-run]
-              judge whatever is unjudged, verify, and with --submit open a leaderboard pull request
-  schrute judge <bundle-dir> [--concurrency 4] [--force] [--judge-model claude=<model>]
+              [--dept ENG | --level 5 | --desks ID,ID] [--out runs] [--time-scale 1]
+  schrute score <bundle-dir> [--leaderboard owner/repo] [--dry-run] [--practice]
+              grade the run with the pinned judge, verify it, and open the leaderboard pull request,
+              all in one step. --practice grades locally and posts nothing (no official score)
+  schrute judge <bundle-dir>   (grades locally only: a practice grade, never posted)
+              [--concurrency 4] [--force] [--judge-model claude=<model>]
   schrute verify <bundle-dir> [--json]
 
 Maintainers:
   schrute rejudge <bundle-dir> [--sample 10] [--tolerance 1.5] [--json]
   schrute board <submissions-dir> [--out .]
 
---submit uses GITHUB_TOKEN, GH_TOKEN or a signed-in GitHub CLI.
+Submitting uses GITHUB_TOKEN, GH_TOKEN or a signed-in GitHub CLI.
 
 The official judge reads ANTHROPIC_API_KEY. --extra-judges also asks OpenAI and Gemini (OPENAI_API_KEY,
 GEMINI_API_KEY) for second opinions that are recorded but never counted.
@@ -86,10 +88,10 @@ async function main(argv: string[]): Promise<number> {
     options: {
       dept: { type: "string" }, level: { type: "string" }, desks: { type: "string" },
       command: { type: "string" }, http: { type: "string" }, system: { type: "string" },
-      out: { type: "string" }, "time-scale": { type: "string" }, judge: { type: "boolean" },
+      out: { type: "string" }, "time-scale": { type: "string" },
       concurrency: { type: "string" }, force: { type: "boolean" }, "judge-model": { type: "string", multiple: true },
       json: { type: "boolean" }, help: { type: "boolean", short: "h" },
-      submit: { type: "boolean" }, "extra-judges": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
+      practice: { type: "boolean" }, "extra-judges": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
       sample: { type: "string" }, tolerance: { type: "string" },
     },
   });
@@ -124,10 +126,7 @@ async function main(argv: string[]): Promise<number> {
       const dir = resolve(values.out ?? "runs", outcome.runId);
       await writeRunBundle(dir, record, outcome.files);
       log(`bundle written to ${dir}`);
-      if (values.judge) {
-        const { summary } = await judgeBundle(dir, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), extras: values["extra-judges"], log });
-        printSummary(summary);
-      } else console.log(`\nNext: schrute score ${dir} --submit`);
+      console.log(`\nNext: schrute score ${dir}   (grades it and opens your leaderboard pull request)`);
       return 0;
     }
     case "judge": {
@@ -150,19 +149,19 @@ async function main(argv: string[]): Promise<number> {
     }
     case "score": {
       const dir = positionals[0];
-      if (!dir) throw new Error("usage: schrute score <bundle-dir> [--submit]");
+      if (!dir) throw new Error("usage: schrute score <bundle-dir>");
       const bundle = resolve(dir);
       const { summary } = await judgeBundle(bundle, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), extras: values["extra-judges"], log });
       printSummary(summary);
       const report = await verifyBundle(bundle);
       printReport(report);
       if (!report.ok) return 1;
-      if (!values.submit) {
-        console.log(`\nTo post it to the leaderboard: schrute score ${dir} --submit`);
+      if (values.practice) {
+        console.log("\nPractice grade: nothing was posted. A score only counts once it is on the leaderboard: run `schrute score` without --practice.");
         return 0;
       }
       const token = values["dry-run"] ? "" : await findGitHubToken();
-      if (token === null) throw new Error("--submit needs GITHUB_TOKEN, GH_TOKEN or a signed-in GitHub CLI (gh auth login)");
+      if (token === null) throw new Error(`graded, but not submitted: no GitHub token. Set GITHUB_TOKEN or run \`gh auth login\`, then run \`schrute score ${dir}\` again (graded desks are not re-judged)`);
       const res = await submitBundle(bundle, { repo: values.leaderboard ?? DEFAULT_LEADERBOARD_REPO, token, report, dryRun: values["dry-run"], log });
       if (res.url) console.log(`\nSubmitted: ${res.url}`);
       return 0;
