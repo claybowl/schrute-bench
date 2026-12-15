@@ -76,7 +76,7 @@ A run produces a bundle (see README). `schrute verify` checks:
 
 ## 7. Submitting
 
-`schrute score <bundle>` grades the run with the pinned judge and, in the same step, opens a pull request to the leaderboard repo adding the bundle at `submissions/<system-slug>/<run-id>/`. There is no official score without that pull request: a grade made with `--practice` or `schrute judge` is local only. Leaderboard CI accepts a PR only if it adds exactly one new bundle folder and nothing else, the bundle verifies, and a random sample of 10 delivered desks re-judged with the maintainers' keys lands within a mean absolute difference of 1.5 raw Dw of the claimed scores. A maintainer merges.
+`schrute score <bundle>` grades the run with the pinned judge and, in the same step, opens a pull request to this repository (the leaderboard lives in `submissions/` here) adding the bundle at `submissions/<system-slug>/<run-id>/`. There is no official score without that pull request: a grade made with `--practice` or `schrute judge` is local only. Leaderboard CI accepts a PR only if it adds exactly one new bundle folder and nothing else, the bundle verifies, and a random sample of 10 delivered desks re-judged with the maintainers' keys lands within a mean absolute difference of 1.5 raw Dw of the claimed scores. A maintainer merges.
 
 ## 8. Integrity, and what the harness can't prove
 

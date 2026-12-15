@@ -10,8 +10,8 @@ import { readRun } from "./bundle.js";
 import type { Summary } from "./scoring.js";
 import type { VerifyReport } from "./verify.js";
 
-/** [Prototype Placeholder] until the public leaderboard repo exists. Override with --leaderboard. */
-export const DEFAULT_LEADERBOARD_REPO = "claybowl/schrute-leaderboard";
+/** Submissions live in the benchmark repo itself. Override with --leaderboard to post elsewhere. */
+export const DEFAULT_LEADERBOARD_REPO = "claybowl/schrute-bench";
 
 export interface SubmitOptions {
   repo: string;
