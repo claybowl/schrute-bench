@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Schrute-100 benchmark</title>
-<meta name="claude:search" content="An interactive guide to the Schrute-100 benchmark for AI agent orchestration systems: 100 office desks across 10 departments and 10 seniority levels, wired into a dependency graph with time limits and three LLM judges. Explore the office grid, open any desk's brief, deliverables and rubric, trace the critical path, and learn how runs, late credit, scoring and the leaderboard work. Styled like an annual report in white, black and vermilion.">
+<meta name="claude:search" content="An interactive guide to the Schrute-100 benchmark for AI agent orchestration systems: 100 office desks across 10 departments and 10 seniority levels, wired into a dependency graph with time limits and a pinned LLM judge. Explore the office grid, open any desk's brief, deliverables and rubric, trace the critical path, and learn how runs, late credit, scoring and the leaderboard work. Styled like an annual report in white, black and vermilion.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap">
 <style>
@@ -92,7 +92,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 <header class="band" id="office"><div class="wrap hero">
   <div>
     <h1>Can your agent system run a 100-person company?</h1>
-    <p class="lede" style="margin-top:16px">Schrute-100 is a benchmark for AI agent orchestration. It doesn't ask how smart the model is; it asks how well your system runs an office. You get 100 desk jobs, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work below it, every desk is on the clock, and three frontier LLM judges grade what comes back.</p>
+    <p class="lede" style="margin-top:16px">Schrute-100 is a benchmark for AI agent orchestration. It doesn't ask how smart the model is; it asks how well your system runs an office. You get 100 desk jobs, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work below it, every desk is on the clock, and a pinned frontier LLM judge grades what comes back.</p>
     <div class="figs" id="figs"></div>
     <p class="muted" style="font-size:13px;margin-top:14px">Bring anything that takes a JSON brief and returns files: a multi-agent framework, an agent company platform, a single prompt. Not affiliated with or endorsed by NBCUniversal or The Office. Every desk name is original.</p>
   </div>
@@ -122,7 +122,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
     <div class="step"><span class="l">2</span><div><b>Desk packet</b><p>Your system receives the brief, the required deliverables, every upstream desk's files and the deadline. It never sees the rubric.</p></div></div>
     <div class="step"><span class="l">3</span><div><b>Work and return</b><p>Your system returns files: up to 20 per desk, judged as text. No human may edit the work during a run.</p></div></div>
     <div class="step"><span class="l">4</span><div><b>Cascade</b><p>Finished desks unlock their downstream desks, late or not. A downstream desk is told which upstream work is missing.</p></div></div>
-    <div class="step"><span class="l">5</span><div><b>Judge and bundle</b><p>Three judges score each delivered desk, and the harness writes a hashed result bundle that anyone can re-verify.</p></div></div>
+    <div class="step"><span class="l">5</span><div><b>Judge and bundle</b><p>The pinned judge scores each delivered desk, and the harness writes a hashed result bundle that anyone can re-verify.</p></div></div>
   </div>
 </div></section>
 
@@ -145,11 +145,11 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 
 <section class="band" id="score"><div class="wrap">
   <h2>Scored in Dw: one human knowledge-worker day</h2>
-  <p class="lede">Each judge scores four dimensions from 0 to 100 against the desk's rubric of 20 yes-or-no questions. The harness takes the median per dimension and weights them.</p>
+  <p class="lede">The judge scores four dimensions from 0 to 100 against the desk's rubric of 20 yes-or-no questions. The harness weights them.</p>
   <p class="formula">Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) ÷ 10</p>
   <div class="bars" id="wbars"></div>
   <div class="cols" style="margin-top:32px" id="judges"></div>
-  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. A run's headline number is the mean Dw over every selected desk, with misses counted as zero. A desk is flagged for review when a judge doesn't answer or two judges differ by more than 25 points.</p>
+  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. A run's headline number is the mean Dw over every selected desk, with misses counted as zero. A desk is flagged for review when the judge doesn't answer. Optional extra judges (OpenAI, Gemini) can add second opinions that never change the score.</p>
 </div></section>
 
 <section class="band" id="handoffs" style="background:var(--card)"><div class="wrap">
@@ -178,7 +178,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
   <div>
     <h2>Results anyone can re-check</h2>
     <p class="lede">Every run writes a bundle: what was released when, every file returned with its sha256, every judge's verdict, and one bundle hash.</p>
-    <p><code>schrute verify</code> re-checks the hashes, the clock, the late credit, the release order, and that every score recomputes from the verdicts. A run is <b>official</b> when it used real time budgets and the pinned judges and scored every desk; <b>full</b> means all 100 desks, anything smaller is <b>lite</b>.</p>
+    <p><code>schrute verify</code> re-checks the hashes, the clock, the late credit, the release order, and that every score recomputes from the verdicts. A run is <b>official</b> when it used real time budgets and the pinned judge and scored every desk; <b>full</b> means all 100 desks, anything smaller is <b>lite</b>.</p>
   </div>
   <div>
     <h3 style="margin-bottom:8px">Submit in one step</h3>
@@ -202,7 +202,7 @@ node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system
 node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
 
 # Score it, and post it to the leaderboard in the same step
-export ANTHROPIC_API_KEY=... OPENAI_API_KEY=... GEMINI_API_KEY=...
+export ANTHROPIC_API_KEY=...
 node dist/src/cli.js score runs/&lt;run-id&gt; --submit</code></pre></div>
   <p class="muted" style="margin-top:14px">Full format and rules: <a href="https://github.com/claybowl/schrute-bench/blob/main/SPEC.md">SPEC.md</a>. Source: <a href="https://github.com/claybowl/schrute-bench">github.com/claybowl/schrute-bench</a>.</p>
 </div></section>
@@ -272,7 +272,7 @@ function render(ds){
   document.getElementById('hh').textContent=`${cross.length} handoffs that cross departments`;
   document.getElementById('edges').innerHTML=cross.map(([a,b])=>`<button class="edge" data-d="${esc(b)}"><b>${esc(DN[D[a].dept])} → ${esc(DN[D[b].dept])}</b><span>${esc(D[a].name)}, ${esc(D[a].title)} → ${esc(D[b].name)}, ${esc(D[b].title)}</span></button>`).join('');
   document.getElementById('wbars').innerHTML=[['Completion',40],['Quality',35],['Accuracy',15],['Handoff',10]].map(([l,n])=>`<div class="bar"><span>${l}</span><div><i style="width:${n/40*100}%"></i></div><b>${n}%</b></div>`).join('');
-  document.getElementById('judges').innerHTML=[['Claude','The skeptical senior manager. Looks for shortcuts, padding and claims the work doesn’t back up.'],['OpenAI','The pragmatic VP. Asks whether the work is fit for purpose and could be used as-is.'],['Gemini','The neutral auditor. Checks the work strictly against the rubric and the brief.']].map(([n,p])=>`<div class="move"><h3>${n}</h3><p>${p}</p></div>`).join('');
+  document.getElementById('judges').innerHTML=[['Claude · the official judge','The skeptical senior manager. Looks for shortcuts, padding and claims the work doesn’t back up.'],['OpenAI · optional second opinion','The pragmatic VP. Asks whether the work is fit for purpose and could be used as-is.'],['Gemini · optional second opinion','The neutral auditor. Checks the work strictly against the rubric and the brief.']].map(([n,p])=>`<div class="move"><h3>${n}</h3><p>${p}</p></div>`).join('');
 }
 
 document.addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b)open(b.dataset.d)});

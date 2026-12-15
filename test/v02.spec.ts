@@ -76,7 +76,7 @@ describe("late window", () => {
     expect(priya.status).toBe("timeout");
     expect(Date.parse(priya.finishedAt) - Date.parse(priya.releasedAt)).toBeGreaterThanOrEqual(930);
 
-    const { judging } = await judgeBundle(dir, { config: loadJudgeConfig("1"), env, fetchImpl: judgeFetch(80) });
+    const { judging } = await judgeBundle(dir, { config: loadJudgeConfig(), env, fetchImpl: judgeFetch(80) });
     const m = judging.desks.find((d) => d.deskId === "ENG-L01-Marcus")!;
     expect(m.rawDw).toBe(8);
     expect(m.dw).toBe(Math.round(8 * marcus.credit * 100) / 100);
@@ -87,11 +87,11 @@ describe("late window", () => {
 describe("rejudge", () => {
   it("passes when scores agree and fails when the bundle inflated them", async () => {
     const { dir } = await bundleFrom(adapter(() => 0), 1);
-    await judgeBundle(dir, { config: loadJudgeConfig("1"), env, fetchImpl: judgeFetch(90) });
-    const same = await rejudgeSample(dir, { config: loadJudgeConfig("1"), sample: 3, env, fetchImpl: judgeFetch(90) });
+    await judgeBundle(dir, { config: loadJudgeConfig(), env, fetchImpl: judgeFetch(90) });
+    const same = await rejudgeSample(dir, { config: loadJudgeConfig(), sample: 3, env, fetchImpl: judgeFetch(90) });
     expect(same.pass).toBe(true);
     expect(same.sampled).toHaveLength(3);
-    const lower = await rejudgeSample(dir, { config: loadJudgeConfig("1"), sample: 3, env, fetchImpl: judgeFetch(40) });
+    const lower = await rejudgeSample(dir, { config: loadJudgeConfig(), sample: 3, env, fetchImpl: judgeFetch(40) });
     expect(lower.pass).toBe(false);
     expect(lower.meanAbsDiff).toBe(5);
   });
@@ -100,7 +100,7 @@ describe("rejudge", () => {
 describe("submit and board", () => {
   it("forks, uploads the bundle and opens a pull request", async () => {
     const { dir } = await bundleFrom(adapter(() => 0), 1, "Acme Agents v2");
-    await judgeBundle(dir, { config: loadJudgeConfig("1"), env, fetchImpl: judgeFetch(70) });
+    await judgeBundle(dir, { config: loadJudgeConfig(), env, fetchImpl: judgeFetch(70) });
     const report = await verifyBundle(dir);
     const calls: string[] = [];
     let blobs = 0;
@@ -151,7 +151,7 @@ describe("submit and board", () => {
     const root = await mkdtemp(join(tmpdir(), "schrute-board-"));
     for (const [system, score] of [["alpha", 60], ["beta", 90]] as const) {
       const { dir, run } = await bundleFrom(adapter(() => 0), 1, system);
-      await judgeBundle(dir, { config: loadJudgeConfig("1"), env, fetchImpl: judgeFetch(score) });
+      await judgeBundle(dir, { config: loadJudgeConfig(), env, fetchImpl: judgeFetch(score) });
       await mkdir(join(root, system), { recursive: true });
       await cp(dir, join(root, system, run.runId), { recursive: true });
     }

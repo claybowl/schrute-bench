@@ -34,8 +34,9 @@ Maintainers:
 
 --submit uses GITHUB_TOKEN, GH_TOKEN or a signed-in GitHub CLI.
 
-Judges read ANTHROPIC_API_KEY, OPENAI_API_KEY and GEMINI_API_KEY. A judge without a key is skipped.
-Official runs use --time-scale 1 and the pinned judges. See SPEC.md.`;
+The official judge reads ANTHROPIC_API_KEY. --extra-judges also asks OpenAI and Gemini (OPENAI_API_KEY,
+GEMINI_API_KEY) for second opinions that are recorded but never counted.
+Official runs use --time-scale 1 and the pinned judge. See SPEC.md.`;
 
 const log = (line: string) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${line}`);
 
@@ -49,11 +50,11 @@ function selection(values: Record<string, unknown>): Selection {
 }
 
 function judgeConfig(overrides: string[] | undefined): JudgeConfig {
-  const config = loadJudgeConfig("1");
+  const config = loadJudgeConfig();
   if (!overrides?.length) return config;
   for (const o of overrides) {
     const [provider, model] = o.split("=");
-    const spec = config.judges.find((j) => j.provider === (provider as JudgeProvider));
+    const spec = [...config.judges, ...(config.extras ?? [])].find((j) => j.provider === (provider as JudgeProvider));
     if (!spec || !model) throw new Error(`bad --judge-model ${o} (expected claude=<model>, openai=<model> or gemini=<model>)`);
     spec.model = model;
   }
@@ -88,7 +89,7 @@ async function main(argv: string[]): Promise<number> {
       out: { type: "string" }, "time-scale": { type: "string" }, judge: { type: "boolean" },
       concurrency: { type: "string" }, force: { type: "boolean" }, "judge-model": { type: "string", multiple: true },
       json: { type: "boolean" }, help: { type: "boolean", short: "h" },
-      submit: { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
+      submit: { type: "boolean" }, "extra-judges": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
       sample: { type: "string" }, tolerance: { type: "string" },
     },
   });
@@ -124,7 +125,7 @@ async function main(argv: string[]): Promise<number> {
       await writeRunBundle(dir, record, outcome.files);
       log(`bundle written to ${dir}`);
       if (values.judge) {
-        const { summary } = await judgeBundle(dir, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), log });
+        const { summary } = await judgeBundle(dir, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), extras: values["extra-judges"], log });
         printSummary(summary);
       } else console.log(`\nNext: schrute score ${dir} --submit`);
       return 0;
@@ -133,7 +134,7 @@ async function main(argv: string[]): Promise<number> {
       const dir = positionals[0];
       if (!dir) throw new Error("usage: schrute judge <bundle-dir>");
       const { summary, manifest } = await judgeBundle(resolve(dir), {
-        config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), force: values.force, log,
+        config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), force: values.force, extras: values["extra-judges"], log,
       });
       printSummary(summary);
       console.log(`Bundle sha256 ${manifest.bundleSha256}`);
@@ -151,7 +152,7 @@ async function main(argv: string[]): Promise<number> {
       const dir = positionals[0];
       if (!dir) throw new Error("usage: schrute score <bundle-dir> [--submit]");
       const bundle = resolve(dir);
-      const { summary } = await judgeBundle(bundle, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), log });
+      const { summary } = await judgeBundle(bundle, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), extras: values["extra-judges"], log });
       printSummary(summary);
       const report = await verifyBundle(bundle);
       printReport(report);
@@ -170,7 +171,7 @@ async function main(argv: string[]): Promise<number> {
       const dir = positionals[0];
       if (!dir) throw new Error("usage: schrute rejudge <bundle-dir>");
       const report = await rejudgeSample(resolve(dir), {
-        config: loadJudgeConfig("1"), sample: Number(values.sample ?? 10), tolerance: values.tolerance ? Number(values.tolerance) : undefined, log,
+        config: loadJudgeConfig(), sample: Number(values.sample ?? 10), tolerance: values.tolerance ? Number(values.tolerance) : undefined, log,
       });
       if (values.json) console.log(JSON.stringify(report, null, 2));
       else console.log(`Re-judged ${report.sampled.length} desks: mean |diff| ${report.meanAbsDiff}, max ${report.maxAbsDiff}, tolerance ${report.tolerance}. ${report.pass ? "PASS" : "FAIL"}`);

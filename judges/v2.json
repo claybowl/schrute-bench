@@ -1,0 +1,30 @@
+{
+  "version": "2",
+  "disagreementThreshold": 25,
+  "maxWorkChars": 200000,
+  "judges": [
+    {
+      "provider": "claude",
+      "model": "claude-opus-5-5",
+      "apiKeyEnv": "ANTHROPIC_API_KEY",
+      "baseUrl": "https://api.anthropic.com",
+      "role": "You are the skeptical senior manager. Look for shortcuts, padding and claims that are not backed by the work."
+    }
+  ],
+  "extras": [
+    {
+      "provider": "openai",
+      "model": "gpt-4o",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "baseUrl": "https://api.openai.com",
+      "role": "You are the pragmatic VP. Judge whether the work is fit for purpose and could be used as-is."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-pro",
+      "apiKeyEnv": "GEMINI_API_KEY",
+      "baseUrl": "https://generativelanguage.googleapis.com",
+      "role": "You are the neutral auditor. Check the work strictly against the rubric and the brief."
+    }
+  ]
+}

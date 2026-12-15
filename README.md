@@ -4,7 +4,7 @@
 
 **A benchmark for AI agent orchestration systems.** Not "how smart is the model", but "how well does your system run a company".
 
-100 desks: 10 departments × 10 seniority levels, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work of the desks below it, and 15 handoffs cross departments. Each desk has a hard time limit. Three frontier LLM judges score the work on completion, quality, accuracy and handoff.
+100 desks: 10 departments × 10 seniority levels, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work of the desks below it, and 15 handoffs cross departments. Each desk has a hard time limit. A pinned frontier LLM judge scores the work on completion, quality, accuracy and handoff.
 
 Bring any system: a multi-agent framework, an agent company platform, a single prompt, a team of interns. If it can take a JSON brief and return files, it can run Schrute-100.
 
@@ -26,7 +26,7 @@ node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system
 node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
 
 # Score it, and post it to the leaderboard in the same step
-export ANTHROPIC_API_KEY=... OPENAI_API_KEY=... GEMINI_API_KEY=...
+export ANTHROPIC_API_KEY=...        # the one official judge
 node dist/src/cli.js score runs/<run-id> --submit
 ```
 
@@ -59,13 +59,13 @@ Desks run as soon as they're ready, so a full run starts with 36 desks at once. 
 
 ## Scoring
 
-Each judge scores four dimensions 0 to 100 against the desk's 20 rubric questions. The harness takes the median per dimension, then:
+The judge scores four dimensions 0 to 100 against the desk's 20 rubric questions. The harness weights them:
 
 ```
 Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) / 10
 ```
 
-A late desk's Dw is multiplied by its credit. A run's headline number is the mean Dw over every selected desk, with misses counted as zero. Judges are pinned per version in [`judges/v1.json`](judges/v1.json): Claude, OpenAI and Gemini, each with its own persona. A judge without an API key is skipped and the desk is flagged.
+A late desk's Dw is multiplied by its credit. A run's headline number is the mean Dw over every selected desk, with misses counted as zero. The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. One key is all a tester needs (`ANTHROPIC_API_KEY`). `--extra-judges` also asks OpenAI and Gemini (`OPENAI_API_KEY`, `GEMINI_API_KEY`) for second opinions that are recorded in the bundle but never change the score. Judge config v1 (a median of three) still verifies, but only as unofficial.
 
 ## Result bundles
 
@@ -80,7 +80,7 @@ runs/<run-id>/
   manifest.json   hashes of everything above, plus one bundle hash
 ```
 
-`schrute verify` re-checks the hashes, the clock, the late credit, the release order, and that every score recomputes from the verdicts. It labels a run **official** when it used real time budgets, the pinned judges and scored every desk.
+`schrute verify` re-checks the hashes, the clock, the late credit, the release order, and that every score recomputes from the verdicts. It labels a run **official** when it used real time budgets, the pinned judge and scored every desk.
 
 ## Leaderboard
 

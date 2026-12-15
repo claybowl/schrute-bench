@@ -16,7 +16,7 @@ Repository secrets:
 
 | Secret | Used for |
 |---|---|
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | Re-judging the sample (about 10 desks × 3 judges per submission) |
+| `ANTHROPIC_API_KEY` | Re-judging the sample (about 10 judge calls per submission) |
 | `HARNESS_TOKEN` | Read access to the harness repo while it's private. Remove once it's public |
 
 Before launch, pin `HARNESS_REF` in both workflows to a release tag, and protect `main` so merges need a maintainer's review.

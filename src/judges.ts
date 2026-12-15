@@ -21,10 +21,16 @@ export interface JudgeConfig {
   version: string;
   disagreementThreshold: number;
   maxWorkChars: number;
+  /** The pinned official judges: only these decide a run's score. */
   judges: JudgeSpec[];
+  /** Optional second opinions. Recorded in the bundle but never counted toward the score. */
+  extras?: JudgeSpec[];
 }
 
-export function loadJudgeConfig(version = "1"): JudgeConfig {
+/** Judge config that official runs must use. */
+export const CURRENT_JUDGE_VERSION = "2";
+
+export function loadJudgeConfig(version = CURRENT_JUDGE_VERSION): JudgeConfig {
   return JSON.parse(readFileSync(join(packageRoot(), "judges", `v${version}.json`), "utf8")) as JudgeConfig;
 }
 

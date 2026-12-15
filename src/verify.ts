@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { computeManifest, readJudging, readRun, type Manifest } from "./bundle.js";
 import { loadDesks, upstreamInSet } from "./desks.js";
-import { loadJudgeConfig, promptSha256 } from "./judges.js";
+import { CURRENT_JUDGE_VERSION, loadJudgeConfig, promptSha256 } from "./judges.js";
 import { applyCredit, combine, dw, GRACE_FRACTION, isDelivered, lateCredit, summarize, type Summary } from "./scoring.js";
 import { BENCHMARK, BENCHMARK_VERSION } from "./version.js";
 
@@ -79,7 +79,11 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
     official = false;
     notes.push("not judged yet");
   } else {
-    const pinned = loadJudgeConfig(judging.judgeConfigVersion === "custom" ? "1" : judging.judgeConfigVersion);
+    const pinned = loadJudgeConfig(judging.judgeConfigVersion === "custom" ? CURRENT_JUDGE_VERSION : judging.judgeConfigVersion);
+    if (judging.judgeConfigVersion !== CURRENT_JUDGE_VERSION) {
+      official = false;
+      notes.push(`judged with judge config v${judging.judgeConfigVersion}; official runs use v${CURRENT_JUDGE_VERSION}`);
+    }
     const pinnedModels = pinned.judges.map((j) => `${j.provider}:${j.model}`).join(",");
     if (judging.judgeConfigVersion === "custom" || judging.judges.map((j) => `${j.provider}:${j.model}`).join(",") !== pinnedModels) {
       official = false;
@@ -117,7 +121,10 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
       notes.push(`${summary.unscored} desks unscored: re-run judge`);
     }
     const partial = judging.desks.filter((j) => j.verdicts.length && j.verdicts.length < pinned.judges.length).length;
-    if (partial) notes.push(`${partial} desks scored by fewer than ${pinned.judges.length} judges`);
+    if (partial) {
+      official = false;
+      notes.push(`${partial} desks scored by fewer than the ${pinned.judges.length} pinned judges: not an official run`);
+    }
   }
 
   return {
