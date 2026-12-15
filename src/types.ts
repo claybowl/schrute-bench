@@ -88,6 +88,8 @@ export interface RunRecord {
   adapter: { kind: "command" | "http"; target: string };
   selection: { mode: "full" | "dept" | "level" | "desks"; value: string | null; deskIds: string[] };
   timeScale: number;
+  /** "timed" (default, absent in older bundles): deadlines enforced. "open": no deadlines, nothing is penalised, elapsed time is only recorded. */
+  division?: "timed" | "open";
   startedAt: string;
   endedAt: string;
   desks: DeskRecord[];

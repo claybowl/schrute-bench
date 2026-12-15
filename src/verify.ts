@@ -13,6 +13,8 @@ export interface VerifyReport {
   /** True when the run used official settings: real time budgets, pinned judges, every desk scored. */
   official: boolean;
   category: "full" | "lite";
+  /** Timed: deadlines enforced. Open: no deadlines; ranked on its own board. */
+  division: "timed" | "open";
   problems: string[];
   notes: string[];
   summary: Summary | null;
@@ -43,12 +45,29 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
   if (run.benchmark !== BENCHMARK || run.benchmarkVersion !== BENCHMARK_VERSION) problems.push(`bundle is ${run.benchmark} ${run.benchmarkVersion}, this harness checks ${BENCHMARK} ${BENCHMARK_VERSION}`);
   const desks = new Map(loadDesks().map((d) => [d.id, d]));
   const selected = new Set(run.desks.map((d) => d.deskId));
+  const open = run.division === "open";
+  if (open && run.timeScale !== 1) problems.push("open runs cannot use a time scale");
   const recs = new Map(run.desks.map((d) => [d.deskId, d]));
 
   for (const rec of run.desks) {
     const desk = desks.get(rec.deskId);
     if (!desk) {
       problems.push(`unknown desk ${rec.deskId}`);
+      continue;
+    }
+    if (open) {
+      if (rec.status === "late" || rec.status === "timeout") problems.push(`${rec.deskId}: ${rec.status} is not a status in the Open division`);
+      if (rec.credit !== (isDelivered(rec.status) ? 1 : 0)) problems.push(`${rec.deskId}: Open desks score full credit, got ${rec.credit}`);
+      if (!isDelivered(rec.status) && rec.files.length) problems.push(`${rec.deskId}: ${rec.status} desk has files`);
+      for (const up of upstreamInSet(desk, selected)) {
+        const u = recs.get(up);
+        if (u && Date.parse(rec.releasedAt) < Date.parse(u.finishedAt)) problems.push(`${rec.deskId}: released before upstream ${up} finished`);
+      }
+      for (const f of rec.files) {
+        const path = join(dir, "files", rec.deskId, ...f.filename.split("/"));
+        if (!existsSync(path)) problems.push(`${rec.deskId}: missing ${f.filename}`);
+        else if (createHash("sha256").update(await readFile(path)).digest("hex") !== f.sha256) problems.push(`${rec.deskId}: ${f.filename} does not match run.json`);
+      }
       continue;
     }
     const budgetMs = desk.timeBudgetMin * 60_000 * run.timeScale;
@@ -71,8 +90,9 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
     }
   }
 
-  let official = run.timeScale === 1;
-  if (run.timeScale !== 1) notes.push(`time budgets scaled by ${run.timeScale}: not an official run`);
+  let official = open || run.timeScale === 1;
+  if (open) notes.push("Open division: no deadlines were enforced; ranked on the Open board only");
+  else if (run.timeScale !== 1) notes.push(`time budgets scaled by ${run.timeScale}: not an official run`);
   const judging = await readJudging(dir);
   let summary: Summary | null = null;
   if (!judging) {
@@ -130,6 +150,7 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
   return {
     ok: problems.length === 0,
     official: official && problems.length === 0,
+    division: open ? "open" : "timed",
     category: run.selection.mode === "full" ? "full" : "lite",
     problems,
     notes,

@@ -22,13 +22,16 @@ const HELP = `schrute ${HARNESS_VERSION}: the ${BENCHMARK} benchmark for AI agen
 Usage:
   schrute desks [--dept ENG] [--level 5]
   schrute run (--command "<shell command>" | --http <url>) --system "<name>"
-              [--dept ENG | --level 5 | --desks ID,ID] [--out runs] [--time-scale 1]
+              [--dept ENG | --level 5 | --desks ID,ID] [--out runs] [--time-scale 1] [--untimed]
   schrute score <bundle-dir> [--leaderboard owner/repo] [--dry-run] [--practice]
               grade the run with the pinned judge, verify it, and open the leaderboard pull request,
               all in one step. --practice grades locally and posts nothing (no official score)
   schrute judge <bundle-dir>   (grades locally only: a practice grade, never posted)
               [--concurrency 4] [--force] [--judge-model claude=<model>]
   schrute verify <bundle-dir> [--json]
+
+  --untimed enters the Open division: no deadlines, no penalty for time, elapsed time is recorded.
+  Open runs rank on their own board and never on the Timed podium.
 
 Maintainers:
   schrute rejudge <bundle-dir> [--sample 10] [--tolerance 1.5] [--json]
@@ -91,7 +94,7 @@ async function main(argv: string[]): Promise<number> {
       out: { type: "string" }, "time-scale": { type: "string" },
       concurrency: { type: "string" }, force: { type: "boolean" }, "judge-model": { type: "string", multiple: true },
       json: { type: "boolean" }, help: { type: "boolean", short: "h" },
-      practice: { type: "boolean" }, "extra-judges": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
+      practice: { type: "boolean" }, untimed: { type: "boolean" }, "extra-judges": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
       sample: { type: "string" }, tolerance: { type: "string" },
     },
   });
@@ -112,7 +115,9 @@ async function main(argv: string[]): Promise<number> {
       if (!(timeScale > 0)) throw new Error("--time-scale must be a positive number");
       const adapter: Adapter = values.command ? commandAdapter(values.command) : httpAdapter(values.http!);
       log(`${BENCHMARK} ${BENCHMARK_VERSION}: ${desks.length} desks against "${values.system}" via ${adapter.kind}; shortest possible run ${Math.round(criticalPathMin(desks) * timeScale)} min`);
-      const outcome = await runBenchmark(desks, adapter, { timeScale, log });
+      const untimed = Boolean(values.untimed);
+      if (untimed && values["time-scale"]) throw new Error("--untimed and --time-scale cannot be combined");
+      const outcome = await runBenchmark(desks, adapter, { timeScale, untimed, log });
       const record: RunRecord = {
         benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION,
         runId: outcome.runId, system: values.system, adapter: { kind: adapter.kind, target: adapter.target },
@@ -121,7 +126,7 @@ async function main(argv: string[]): Promise<number> {
           value: sel.mode === "dept" ? sel.dept : sel.mode === "level" ? String(sel.level) : sel.mode === "desks" ? sel.ids.join(",") : null,
           deskIds: desks.map((d) => d.id),
         },
-        timeScale, startedAt: outcome.startedAt, endedAt: outcome.endedAt, desks: outcome.records,
+        timeScale, division: untimed ? "open" : "timed", startedAt: outcome.startedAt, endedAt: outcome.endedAt, desks: outcome.records,
       };
       const dir = resolve(values.out ?? "runs", outcome.runId);
       await writeRunBundle(dir, record, outcome.files);

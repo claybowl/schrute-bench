@@ -160,3 +160,23 @@ describe("submit and board", () => {
     expect(boardMarkdown(rows)).toContain("| 1 | beta | **9** |");
   });
 });
+
+describe("open division", () => {
+  it("never times out, gives full credit, verifies as open", async () => {
+    // 5 desks at 25-min budgets would time out at SCALE: here the clock is off, so a slow desk still counts.
+    const adp = adapter(() => 1200);
+    const out = await runBenchmark(eng, adp, { timeScale: 1, untimed: true });
+    expect(out.records.every((r) => r.status === "submitted" && r.credit === 1)).toBe(true);
+    const run: RunRecord = {
+      benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION, runId: out.runId, system: "open-sys",
+      adapter: { kind: "command", target: "fake" }, selection: { mode: "desks", value: null, deskIds: eng.map((d) => d.id) },
+      timeScale: 1, division: "open", startedAt: out.startedAt, endedAt: out.endedAt, desks: out.records,
+    };
+    const dir = await mkdtemp(join(tmpdir(), "open-"));
+    await writeRunBundle(dir, run, out.files);
+    const report = await verifyBundle(dir);
+    expect(report.problems).toEqual([]);
+    expect(report.division).toBe("open");
+    expect(report.notes.join(" ")).toContain("Open division");
+  });
+});

@@ -9,6 +9,7 @@ export interface BoardRow {
   runId: string;
   meanDw: number;
   category: "full" | "lite";
+  division: "timed" | "open";
   official: boolean;
   desks: number;
   late: number;
@@ -34,13 +35,13 @@ export async function buildBoard(dir: string, log: (l: string) => void = () => {
       const run = await readRun(path);
       const s = report.summary;
       rows.push({
-        system: run.system, runId, meanDw: s.meanDw, category: report.category, official: report.official, desks: s.desks,
+        system: run.system, runId, meanDw: s.meanDw, category: report.category, division: report.division, official: report.official, desks: s.desks,
         late: s.byStatus.late ?? 0, missed: (s.byStatus.timeout ?? 0) + (s.byStatus.empty ?? 0) + (s.byStatus.error ?? 0),
         wallTimeMin: s.wallTimeMin, reportedCostUsd: s.reportedCostUsd, bundleSha256: report.bundleSha256, path: `${system}/${runId}`,
       });
     }
   }
-  const rank = (r: BoardRow) => (r.category === "full" ? 0 : 2) + (r.official ? 0 : 1);
+  const rank = (r: BoardRow) => (r.division === "open" ? 4 : 0) + (r.category === "full" ? 0 : 2) + (r.official ? 0 : 1);
   return rows.sort((a, b) => rank(a) - rank(b) || b.meanDw - a.meanDw);
 }
 
@@ -63,8 +64,18 @@ export function boardMarkdown(rows: BoardRow[]): string {
     "",
     "Mean Dw (0-10) over every desk in the run; missed desks count as zero, late desks at reduced credit. Self-reported results, verified and spot re-judged by CI.",
     "",
-    table("Full (100 desks)", rows.filter((r) => r.category === "full")),
-    table("Lite (department or level slices)", rows.filter((r) => r.category === "lite")),
+    "# Timed division",
+    "",
+    "Deadlines enforced by the harness clock. Only Timed runs can take the Timed podium.",
+    "",
+    table("Timed: Full (100 desks)", rows.filter((r) => r.division === "timed" && r.category === "full")),
+    table("Timed: Lite (department or level slices)", rows.filter((r) => r.division === "timed" && r.category === "lite")),
+    "# Open division",
+    "",
+    "No deadlines and no time penalty; elapsed time is recorded and shown. Same judge, same rubric. Open scores are not comparable with Timed scores.",
+    "",
+    table("Open: Full (100 desks)", rows.filter((r) => r.division === "open" && r.category === "full")),
+    table("Open: Lite (department or level slices)", rows.filter((r) => r.division === "open" && r.category === "lite")),
   ].join("\n");
 }
 

@@ -19,6 +19,10 @@ Within a department, L1–L4 feed L5, then L5 → L6 → … → L10. Fifteen fi
 4. `submitted` and `late` desks are judged, and their Dw is multiplied by their credit. All others score Dw 0.
 5. The run ends when every desk has finished.
 
+### 2.1 Divisions
+
+`run.json` carries `division`: `"timed"` (default when absent) or `"open"`. In an Open run no deadline is enforced: statuses are only `submitted`, `empty` or `error`, every delivered desk has credit 1, and elapsed time is recorded for display. `timeScale` must be 1. Open runs are ranked on their own board and never on the Timed podium.
+
 ## 3. Desk packet
 
 ```json
