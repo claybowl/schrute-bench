@@ -81,13 +81,42 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 .rub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(max-width:600px){.rub{grid-template-columns:minmax(0,1fr)}}
 .rub div{background:var(--card);border-radius:4px;padding:10px 12px}.rub b{font-family:"Sofia Sans Condensed",sans-serif;font-size:19px}.rub ul{margin:6px 0 0;padding-left:18px;font-size:14px}
 .cite{font-size:14px;color:var(--mute);margin:6px 0}
+
+.podium{background:var(--ink);color:var(--bg);padding-block:clamp(36px,6vw,88px)}
+.podium .wrap>p{color:inherit;opacity:.75;max-width:60ch}
+.podium h2{font-size:clamp(34px,6vw,72px);margin-bottom:8px}
+.kick{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--red);font-size:15px;margin:0 0 6px}
+.steps3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,2vw,24px);align-items:end;margin-top:28px}
+@media(max-width:700px){.steps3{grid-template-columns:minmax(0,1fr)}.steps3 .p1{order:-1}}
+.pl{border-top:6px solid var(--bg);padding:16px 0 0;min-height:200px}
+.pl.p1{border-top-color:var(--red);min-height:300px}.pl.p2{min-height:240px}
+.pl .rk{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:22px;opacity:.7}
+.pl .big{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;line-height:.9;font-size:clamp(64px,9vw,120px);margin:6px 0}
+.pl.p1 .big{font-size:clamp(96px,15vw,200px);color:var(--red)}
+.pl .nm{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:clamp(24px,3vw,36px);overflow-wrap:anywhere}
+.pl .mt{font-size:14px;opacity:.75;margin-top:4px}
+.pl.empty{opacity:.45}.pl.empty .big{color:inherit}
+.podium code{background:rgb(255 255 255/.16);color:inherit}
+.podium .cta{margin-top:28px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.podium .cta a{background:var(--red);color:#fff;text-decoration:none;font-weight:600;border-radius:99px;padding:12px 20px}
+.podium table{margin-top:28px;color:inherit}.podium td,.podium th{border-color:rgb(255 255 255/.18)}.podium th{color:inherit;opacity:.7}
 .muted{color:var(--mute)}
 @media(prefers-reduced-motion:no-preference){.desk{transition:transform .12s,opacity .2s}.desk:hover{transform:scale(1.08)}}
 @media(max-width:600px){table{font-size:13px}}
 </style>
 </head>
 <body>
-<nav class="scroll"><b>Schrute-100</b><a href="#office">The office</a><a href="#why">What it tests</a><a href="#run">A run</a><a href="#clock">The clock</a><a href="#score">Scoring</a><a href="#handoffs">Handoffs</a><a href="#connect">Connect</a><a href="#board">Leaderboard</a><a href="#start">Quick start</a></nav>
+<nav class="scroll"><b>Schrute-100</b><a href="#podium">Leaderboard</a><a href="#office">The office</a><a href="#why">What it tests</a><a href="#run">A run</a><a href="#clock">The clock</a><a href="#score">Scoring</a><a href="#handoffs">Handoffs</a><a href="#connect">Connect</a><a href="#board">Submit</a><a href="#start">Quick start</a></nav>
+
+
+<section class="podium" id="podium" aria-label="Leaderboard"><div class="wrap">
+  <p class="kick">Leaderboard</p>
+  <h2>Who runs the best company?</h2>
+  <p id="podnote">Mean Dw out of 10 over a full 100-desk run. Every score here was graded by the pinned judge, re-verified by CI, and merged by a maintainer.</p>
+  <div class="steps3" id="steps3"></div>
+  <div class="cta"><a href="#start">Claim the top spot</a><span class="muted" style="color:inherit;opacity:.7">Run it, then <code>schrute score</code>. Your pull request is your entry.</span></div>
+  <div class="scroll" id="boardtable"></div>
+</div></section>
 
 <header class="band" id="office"><div class="wrap hero">
   <div>
@@ -282,6 +311,30 @@ document.getElementById('cpbtn').addEventListener('click',e=>{const on=e.current
 document.getElementById('copy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.getElementById('qs').textContent);e.target.textContent='Copied'}catch{e.target.textContent='Select and copy'}});
 const credit=document.getElementById('credit');const ro=new ResizeObserver(drawCredit);ro.observe(credit);
 fetch('desks.json').then(r=>r.json()).then(render).catch(e=>{document.getElementById('figs').textContent='Could not load desks.json: '+e.message});
+}
+
+fetch('leaderboard.json').then(r=>r.ok?r.json():[]).catch(()=>[]).then(renderBoard);
+function renderBoard(rows){
+  const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+  const full=rows.filter(r=>r.category==='full'&&r.official).sort((a,b)=>b.meanDw-a.meanDw);
+  const shown=full.length?full:rows.filter(r=>r.category==='full').sort((a,b)=>b.meanDw-a.meanDw);
+  const host=document.getElementById('steps3');host.textContent='';
+  if(!full.length&&shown.length)document.getElementById('podnote').textContent='No official full run yet. Showing full runs with unofficial settings.';
+  [1,0,2].forEach(i=>{
+    const r=shown[i],d=el('div','pl p'+(i+1)+(r?'':' empty'));
+    d.append(el('div','rk','#'+(i+1)));
+    d.append(el('div','big',r?r.meanDw.toFixed(2):'—'));
+    d.append(el('div','nm',r?r.system:'Unclaimed'));
+    d.append(el('div','mt',r?`${r.desks} desks · ${r.late} late · ${r.missed} missed · ${r.wallTimeMin} min`+(r.reportedCostUsd!=null?` · $${r.reportedCostUsd}`:''):'Nobody has posted a full run yet.'));
+    host.append(d);
+  });
+  const tier=r=>(r.category==='full'?0:2)+(r.official?0:1);
+  const rest=rows.slice().sort((a,b)=>tier(a)-tier(b)||b.meanDw-a.meanDw);
+  const t=document.getElementById('boardtable');t.textContent='';
+  if(!rest.length)return;
+  const tb=el('table');const h=el('tr');['#','System','Mean Dw','Run','Settings','Late','Missed','Time'].forEach(x=>h.append(el('th',null,x)));tb.append(h);
+  rest.slice(0,25).forEach((r,i)=>{const tr=el('tr');[i+1,r.system,r.meanDw.toFixed(2),r.category==='full'?'Full':'Lite',r.official?'official':'unofficial',r.late,r.missed,r.wallTimeMin+' min'].forEach(x=>tr.append(el('td',null,x)));tb.append(tr)});
+  t.append(tb);
 }
 </script>
 </body>
