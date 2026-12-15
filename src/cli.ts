@@ -39,7 +39,7 @@ Maintainers:
 
 Submitting uses GITHUB_TOKEN, GH_TOKEN or a signed-in GitHub CLI.
 
-The official judge reads ANTHROPIC_API_KEY. --extra-judges also asks OpenAI and Gemini (OPENAI_API_KEY,
+The official judge reads ANTHROPIC_API_KEY, or with --claude-code uses your signed-in Claude Code (your Claude subscription, no API key). --extra-judges also asks OpenAI and Gemini (OPENAI_API_KEY,
 GEMINI_API_KEY) for second opinions that are recorded but never counted.
 Official runs use --time-scale 1 and the pinned judge. See SPEC.md.`;
 
@@ -94,7 +94,7 @@ async function main(argv: string[]): Promise<number> {
       out: { type: "string" }, "time-scale": { type: "string" },
       concurrency: { type: "string" }, force: { type: "boolean" }, "judge-model": { type: "string", multiple: true },
       json: { type: "boolean" }, help: { type: "boolean", short: "h" },
-      practice: { type: "boolean" }, untimed: { type: "boolean" }, "extra-judges": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
+      practice: { type: "boolean" }, untimed: { type: "boolean" }, "extra-judges": { type: "boolean" }, "claude-code": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
       sample: { type: "string" }, tolerance: { type: "string" },
     },
   });
@@ -138,7 +138,7 @@ async function main(argv: string[]): Promise<number> {
       const dir = positionals[0];
       if (!dir) throw new Error("usage: schrute judge <bundle-dir>");
       const { summary, manifest } = await judgeBundle(resolve(dir), {
-        config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), force: values.force, extras: values["extra-judges"], log,
+        config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), force: values.force, extras: values["extra-judges"], claudeCode: values["claude-code"], log,
       });
       printSummary(summary);
       console.log(`Bundle sha256 ${manifest.bundleSha256}`);
@@ -156,7 +156,7 @@ async function main(argv: string[]): Promise<number> {
       const dir = positionals[0];
       if (!dir) throw new Error("usage: schrute score <bundle-dir>");
       const bundle = resolve(dir);
-      const { summary } = await judgeBundle(bundle, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), extras: values["extra-judges"], log });
+      const { summary } = await judgeBundle(bundle, { config: judgeConfig(values["judge-model"]), concurrency: Number(values.concurrency ?? 4), extras: values["extra-judges"], claudeCode: values["claude-code"], log });
       printSummary(summary);
       const report = await verifyBundle(bundle);
       printReport(report);

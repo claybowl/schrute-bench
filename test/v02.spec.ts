@@ -180,3 +180,26 @@ describe("open division", () => {
     expect(report.notes.join(" ")).toContain("Open division");
   });
 });
+
+describe("claude-code judge backend", () => {
+  it("judges through the CLI with no API key and still verifies", async () => {
+    const { writeFile, chmod } = await import("node:fs/promises");
+    const bin = join(await mkdtemp(join(tmpdir(), "fakeclaude-")), "claude");
+    await writeFile(bin, `#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on("end",()=>console.log(JSON.stringify({is_error:false,result:JSON.stringify({completion:80,quality:70,accuracy:60,handoff:50,notes:"ok"}),total_cost_usd:0})));\n`);
+    await chmod(bin, 0o755);
+    const out = await runBenchmark(eng, adapter(() => 5), { timeScale: 1, untimed: true });
+    const run: RunRecord = {
+      benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION, runId: out.runId, system: "cli-judged",
+      adapter: { kind: "command", target: "fake" }, selection: { mode: "desks", value: null, deskIds: eng.map((d) => d.id) },
+      timeScale: 1, division: "open", startedAt: out.startedAt, endedAt: out.endedAt, desks: out.records,
+    };
+    const dir = await mkdtemp(join(tmpdir(), "cc-"));
+    await writeRunBundle(dir, run, out.files);
+    await expect(judgeBundle(dir, { config: loadJudgeConfig(), env: {} })).rejects.toThrow(/--claude-code/);
+    const { summary } = await judgeBundle(dir, { config: loadJudgeConfig(), env: {}, claudeCode: true, claudeBin: bin });
+    expect(summary.unscored).toBe(0);
+    const report = await verifyBundle(dir);
+    expect(report.problems).toEqual([]);
+    expect(report.official).toBe(true);
+  });
+});
