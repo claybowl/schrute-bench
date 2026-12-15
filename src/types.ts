@@ -85,7 +85,7 @@ export interface RunRecord {
   harnessVersion: string;
   runId: string;
   system: string;
-  adapter: { kind: "command" | "http"; target: string };
+  adapter: { kind: "command" | "http" | "doer-plugin"; target: string };
   selection: { mode: "full" | "dept" | "level" | "desks"; value: string | null; deskIds: string[] };
   timeScale: number;
   /** "timed" (default, absent in older bundles): deadlines enforced. "open": no deadlines, nothing is penalised, elapsed time is only recorded. */

@@ -203,3 +203,25 @@ describe("claude-code judge backend", () => {
     expect(report.official).toBe(true);
   });
 });
+
+describe("import-doer", () => {
+  it("builds an Open bundle from a Doer export that verifies and judges", async () => {
+    const { writeFile } = await import("node:fs/promises");
+    const { importDoerExport } = await import("../src/import-doer.js");
+    let t = Date.parse("2026-12-11T10:00:00Z");
+    const desks = eng.map((d, i) => {
+      const releasedAt = new Date(t).toISOString();
+      t += 3_600_000;
+      return { deskId: d.id, status: i === 2 ? ("empty" as const) : ("submitted" as const), releasedAt, finishedAt: new Date(t).toISOString(), files: i === 2 ? [] : [{ filename: "work.md", content: `work ${d.id}` }], error: null };
+    });
+    const dir0 = await mkdtemp(join(tmpdir(), "doer-"));
+    const file = join(dir0, "export.json");
+    await writeFile(file, JSON.stringify({ format: "doer-export/1", runId: "r1", system: "Doer DON", startedAt: desks[0]!.releasedAt, endedAt: new Date(t).toISOString(), desks }));
+    const { dir, run } = await importDoerExport(file, dir0);
+    expect(run.division).toBe("open");
+    expect(run.desks[2]!.credit).toBe(0);
+    const before = await verifyBundle(dir);
+    expect(before.problems).toEqual([]);
+    expect(before.division).toBe("open");
+  });
+});
