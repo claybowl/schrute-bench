@@ -123,7 +123,7 @@ Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10)
 | Accuracy | 15% | Is it correct, and does it characterize upstream work fairly? |
 | Handoff | 10% | Could the next desk up the ladder pick this up and run with it? |
 
-The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. **One key is all a tester needs** (`ANTHROPIC_API_KEY`). `--extra-judges` also asks OpenAI and Gemini for second opinions, which are recorded in the bundle and never change the score.
+The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. **No API key needed if you have a Claude subscription:** run `schrute score <bundle> --claude-code` and the judge runs through your signed-in [Claude Code](https://claude.com/claude-code) (`claude -p`, same pinned model and prompt, no tools). Prefer a key? Set `ANTHROPIC_API_KEY` instead. `--extra-judges` also asks OpenAI and Gemini for second opinions, which are recorded in the bundle and never change the score.
 
 ## Quick start
 

@@ -1,5 +1,5 @@
 import { loadDesks } from "./desks.js";
-import { buildJudgePrompt, promptSha256, runJudge, type JudgeConfig } from "./judges.js";
+import { buildJudgePrompt, promptSha256, runJudge, runJudgeViaClaudeCode, type JudgeConfig } from "./judges.js";
 import { readDeskFiles, readJudging, readRun, writeJudging, type Manifest } from "./bundle.js";
 import { isDelivered, scoreDesk, summarize, zeroDesk, type Summary } from "./scoring.js";
 import type { DeskJudging, JudgingRecord } from "./types.js";
@@ -12,6 +12,9 @@ export interface JudgeRunOptions {
   extras?: boolean;
   /** Re-judge desks that already have scores. */
   force?: boolean;
+  /** Judge claude through the signed-in Claude Code CLI (a Claude subscription) when no API key is set. */
+  claudeCode?: boolean;
+  claudeBin?: string;
   fetchImpl?: typeof fetch;
   log?: (line: string) => void;
 }
@@ -22,9 +25,11 @@ export async function judgeBundle(dir: string, opts: JudgeRunOptions): Promise<{
   const log = opts.log ?? (() => {});
   const run = await readRun(dir);
   const desks = new Map(loadDesks().map((d) => [d.id, d]));
-  const active = opts.config.judges.filter((j) => env[j.apiKeyEnv]);
-  if (!active.length) throw new Error(`no judge has an API key; set at least one of ${opts.config.judges.map((j) => j.apiKeyEnv).join(", ")}`);
-  for (const j of opts.config.judges) if (!env[j.apiKeyEnv]) log(`skipping ${j.provider} judge: ${j.apiKeyEnv} is not set`);
+  const viaCli = (j: { provider: string; apiKeyEnv: string }) => j.provider === "claude" && !env[j.apiKeyEnv] && Boolean(opts.claudeCode);
+  const active = opts.config.judges.filter((j) => env[j.apiKeyEnv] || viaCli(j));
+  if (!active.length) throw new Error(`no judge has an API key; set ${opts.config.judges.map((j) => j.apiKeyEnv).join(", ")}, or pass --claude-code to judge with your signed-in Claude Code (Claude subscription)`);
+  for (const j of opts.config.judges) if (!env[j.apiKeyEnv] && !viaCli(j)) log(`skipping ${j.provider} judge: ${j.apiKeyEnv} is not set`);
+  const call = (j: (typeof active)[number], prompt: string) => (viaCli(j) ? runJudgeViaClaudeCode(j, prompt, opts.claudeBin) : runJudge(j, env[j.apiKeyEnv]!, prompt, opts.fetchImpl));
 
   const extraActive = opts.extras ? (opts.config.extras ?? []).filter((j) => env[j.apiKeyEnv]) : [];
   const previous = opts.force ? null : await readJudging(dir);
@@ -48,7 +53,7 @@ export async function judgeBundle(dir: string, opts: JudgeRunOptions): Promise<{
       const desk = desks.get(rec.deskId);
       if (!desk) throw new Error(`bundle has unknown desk ${rec.deskId}`);
       const prompt = buildJudgePrompt(desk, await readDeskFiles(dir, run, rec.deskId), opts.config.maxWorkChars);
-      const settled = await Promise.allSettled(active.map((j) => runJudge(j, env[j.apiKeyEnv]!, prompt, opts.fetchImpl)));
+      const settled = await Promise.allSettled(active.map((j) => call(j, prompt)));
       const verdicts = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
       const errors = settled.flatMap((s, i) => (s.status === "rejected" ? [`${active[i]!.provider} (${active[i]!.model}): ${String((s.reason as Error)?.message ?? s.reason)}`] : []));
       const extraSettled = await Promise.allSettled(extraActive.map((j) => runJudge(j, env[j.apiKeyEnv]!, prompt, opts.fetchImpl)));
