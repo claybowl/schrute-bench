@@ -8,6 +8,8 @@ export interface JudgeRunOptions {
   config: JudgeConfig;
   env?: NodeJS.ProcessEnv;
   concurrency?: number;
+  /** Also run the optional extra judges for a second opinion. They never change the score. */
+  extras?: boolean;
   /** Re-judge desks that already have scores. */
   force?: boolean;
   fetchImpl?: typeof fetch;
@@ -24,6 +26,7 @@ export async function judgeBundle(dir: string, opts: JudgeRunOptions): Promise<{
   if (!active.length) throw new Error(`no judge has an API key; set at least one of ${opts.config.judges.map((j) => j.apiKeyEnv).join(", ")}`);
   for (const j of opts.config.judges) if (!env[j.apiKeyEnv]) log(`skipping ${j.provider} judge: ${j.apiKeyEnv} is not set`);
 
+  const extraActive = opts.extras ? (opts.config.extras ?? []).filter((j) => env[j.apiKeyEnv]) : [];
   const previous = opts.force ? null : await readJudging(dir);
   const done = new Map((previous?.desks ?? []).filter((d) => d.dw != null).map((d) => [d.deskId, d]));
   const results = new Map<string, DeskJudging>();
@@ -48,7 +51,10 @@ export async function judgeBundle(dir: string, opts: JudgeRunOptions): Promise<{
       const settled = await Promise.allSettled(active.map((j) => runJudge(j, env[j.apiKeyEnv]!, prompt, opts.fetchImpl)));
       const verdicts = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
       const errors = settled.flatMap((s, i) => (s.status === "rejected" ? [`${active[i]!.provider} (${active[i]!.model}): ${String((s.reason as Error)?.message ?? s.reason)}`] : []));
+      const extraSettled = await Promise.allSettled(extraActive.map((j) => runJudge(j, env[j.apiKeyEnv]!, prompt, opts.fetchImpl)));
+      const extraVerdicts = extraSettled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
       const judged = scoreDesk(rec.deskId, verdicts, errors, opts.config.judges.length, opts.config.disagreementThreshold, rec.credit);
+      if (extraVerdicts.length) judged.extraVerdicts = extraVerdicts;
       results.set(rec.deskId, judged);
       log(`judged    ${rec.deskId}: ${judged.dw ?? "unscored"}${judged.flagged ? " (flagged)" : ""}${errors.length ? ` [${errors.join("; ")}]` : ""}`);
     }

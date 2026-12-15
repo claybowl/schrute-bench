@@ -51,12 +51,12 @@ The rubric is not sent. Systems may read the public desk files, but held-out des
 
 ## 5. Judging
 
-Judges and their personas are pinned in `judges/v<n>.json`. v1: Claude (skeptical senior manager), OpenAI (pragmatic VP), Gemini (neutral auditor). Each receives the brief, deliverable list, rubric and up to 200,000 characters of the submitted files, and returns `completion`, `quality`, `accuracy`, `handoff` (0–100) and notes.
+The judge and its persona are pinned in `judges/v<n>.json`. v2 (current): one official judge, Claude (skeptical senior manager). v1 used a median of Claude, OpenAI (pragmatic VP) and Gemini (neutral auditor) and is no longer official. v2 also lists those two as optional **extra judges**: with `--extra-judges` their verdicts are stored as `extraVerdicts` beside each desk, and never change its score. The judge receives the brief, deliverable list, rubric and up to 200,000 characters of the submitted files, and returns `completion`, `quality`, `accuracy`, `handoff` (0–100) and notes.
 
-- Combined score per dimension: the median of the judges that answered (with two, the mean).
+- Combined score per dimension: the median of the pinned judges' scores (with one judge, that judge's scores; v1 used the median of three).
 - `rawDw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) / 10`, two decimals.
 - `Dw = rawDw × credit`, two decimals.
-- A desk is flagged when fewer than all pinned judges answered, or two judges differ by more than 25 points on a dimension.
+- A desk is flagged when a pinned judge did not answer, or (with several pinned judges) two differ by more than 25 points on a dimension. A run where any delivered desk lacks a pinned judge's verdict is not official.
 - Run score: mean Dw over every selected desk. Unscored desks count as zero.
 
 ## 6. Bundles and verification
@@ -70,13 +70,13 @@ A run produces a bundle (see README). `schrute verify` checks:
 - each desk's credit recomputes from its timestamps;
 - no desk was released before its upstream desks finished;
 - non-submitted desks score 0, and every Dw recomputes from its verdicts;
-- judges and prompt match the pinned version.
+- the judge config is the current version and the judge, model and prompt match it.
 
-**Official** = time scale 1, pinned judges and prompt, every desk scored. **Full** = all 100 desks; anything smaller is **lite**.
+**Official** = time scale 1, the current pinned judge and prompt, every desk scored by it. **Full** = all 100 desks; anything smaller is **lite**.
 
 ## 7. Submitting
 
-`schrute score <bundle> --submit` opens a pull request to the leaderboard repo adding the bundle at `submissions/<system-slug>/<run-id>/`. Leaderboard CI accepts a PR only if it adds exactly one new bundle folder and nothing else, the bundle verifies, and a random sample of 10 delivered desks re-judged with the maintainers' keys lands within a mean absolute difference of 1.5 raw Dw of the claimed scores. A maintainer merges.
+`schrute score <bundle>` grades the run with the pinned judge and, in the same step, opens a pull request to the leaderboard repo adding the bundle at `submissions/<system-slug>/<run-id>/`. There is no official score without that pull request: a grade made with `--practice` or `schrute judge` is local only. Leaderboard CI accepts a PR only if it adds exactly one new bundle folder and nothing else, the bundle verifies, and a random sample of 10 delivered desks re-judged with the maintainers' keys lands within a mean absolute difference of 1.5 raw Dw of the claimed scores. A maintainer merges.
 
 ## 8. Integrity, and what the harness can't prove
 
@@ -88,4 +88,4 @@ A bundle produced on someone else's machine can be fabricated by someone determi
 
 ## 9. Versioning
 
-Changing a desk, the Dw formula or the judge prompt bumps the benchmark version. Changing pinned judge models bumps the judge config version. Scores are comparable only within the same pair.
+Changing a desk, the Dw formula or the judge prompt bumps the benchmark version. Changing the pinned judge or its model bumps the judge config version (now 2). Scores are comparable only within the same pair.

@@ -154,21 +154,45 @@ describe("bundle, judging and verify", () => {
   }) as unknown as typeof fetch;
   const env = { ANTHROPIC_API_KEY: "k", OPENAI_API_KEY: "k", GEMINI_API_KEY: "k" };
 
-  it("judges with the median of three, zeroes empty desks, and verifies clean", async () => {
+  it("uses the one pinned judge, zeroes empty desks, and verifies as official", async () => {
     const dir = await bundle();
-    const { summary, judging } = await judgeBundle(dir, { config: loadJudgeConfig("1"), env, fetchImpl: fakeFetch });
-    expect(judging.desks.find((d) => d.deskId === "ENG-L01-Marcus")!.dw).toBe(7);
+    const { summary, judging } = await judgeBundle(dir, { config: loadJudgeConfig(), env: { ANTHROPIC_API_KEY: "k" }, fetchImpl: fakeFetch });
+    expect(judging.judges.map((j) => j.provider)).toEqual(["claude"]);
+    expect(judging.desks.find((d) => d.deskId === "ENG-L01-Marcus")!.dw).toBe(6);
     expect(judging.desks.find((d) => d.deskId === "ENG-L04-Sergei")!.dw).toBe(0);
-    expect(summary.meanDw).toBe(5.6);
+    expect(summary.meanDw).toBe(4.8);
     const report = await verifyBundle(dir);
     expect(report.problems).toEqual([]);
     expect(report.official).toBe(true);
     expect(report.category).toBe("lite");
   });
 
+  it("records extra judges as second opinions without changing the score", async () => {
+    const dir = await bundle();
+    const { judging } = await judgeBundle(dir, { config: loadJudgeConfig(), env, extras: true, fetchImpl: fakeFetch });
+    const marcus = judging.desks.find((d) => d.deskId === "ENG-L01-Marcus")!;
+    expect(marcus.dw).toBe(6);
+    expect(marcus.extraVerdicts!.map((v) => v.judge).sort()).toEqual(["gemini", "openai"]);
+    expect((await verifyBundle(dir)).official).toBe(true);
+  });
+
+  it("v1 bundles (median of three) still verify but are not official", async () => {
+    const dir = await bundle();
+    const { judging } = await judgeBundle(dir, { config: loadJudgeConfig("1"), env, fetchImpl: fakeFetch });
+    expect(judging.desks.find((d) => d.deskId === "ENG-L01-Marcus")!.dw).toBe(7);
+    const report = await verifyBundle(dir);
+    expect(report.problems).toEqual([]);
+    expect(report.official).toBe(false);
+  });
+
+  it("refuses to judge without the official judge's key", async () => {
+    const dir = await bundle();
+    await expect(judgeBundle(dir, { config: loadJudgeConfig(), env: { OPENAI_API_KEY: "k" }, fetchImpl: fakeFetch })).rejects.toThrow(/ANTHROPIC_API_KEY/);
+  });
+
   it("catches an edited deliverable and an edited score", async () => {
     const dir = await bundle();
-    await judgeBundle(dir, { config: loadJudgeConfig("1"), env, fetchImpl: fakeFetch });
+    await judgeBundle(dir, { config: loadJudgeConfig(), env, fetchImpl: fakeFetch });
     await writeFile(join(dir, "files", "ENG-L01-Marcus", "out.md"), "better work");
     const judgingPath = join(dir, "judging.json");
     const judging = JSON.parse(await readFile(judgingPath, "utf8"));

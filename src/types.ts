@@ -107,6 +107,8 @@ export interface JudgeVerdict {
 export interface DeskJudging {
   deskId: string;
   verdicts: JudgeVerdict[];
+  /** Second opinions from optional extra judges. Not part of the score. */
+  extraVerdicts?: JudgeVerdict[];
   errors: string[];
   scores: Scores | null;
   /** Dw from the judges' scores, before the late-credit multiplier. */
