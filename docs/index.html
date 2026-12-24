@@ -147,13 +147,13 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 
 <section class="band" id="run"><div class="wrap">
   <h2>How a run works</h2>
-  <p class="lede">The harness owns the run. It hands your system one desk at a time, the moment that desk's upstream work is finished.</p>
+  <p class="lede">Your system runs the company. It gets the whole mission once and does every bit of delegating, sequencing and handing off itself. The harness only keeps the clock.</p>
   <div class="steps">
-    <div class="step"><span class="l">1</span><div><b>Release</b><p>Every desk whose upstream desks are finished gets released. A full run opens with 36 desks at once; how your system handles that load is part of the test.</p></div></div>
-    <div class="step"><span class="l">2</span><div><b>Desk packet</b><p>Your system receives the brief, the required deliverables, every upstream desk's files and the deadline. It never sees the rubric.</p></div></div>
-    <div class="step"><span class="l">3</span><div><b>Work and return</b><p>Your system returns files: up to 20 per desk, judged as text. No human may edit the work during a run.</p></div></div>
-    <div class="step"><span class="l">4</span><div><b>Cascade</b><p>Finished desks unlock their downstream desks, late or not. A downstream desk is told which upstream work is missing.</p></div></div>
-    <div class="step"><span class="l">5</span><div><b>Judge and bundle</b><p>The pinned judge scores each delivered desk, and the harness writes a hashed result bundle that anyone can re-verify.</p></div></div>
+    <div class="step"><span class="l">1</span><div><b>Hand over</b><p>Your system gets every brief, the org chart and the dependency graph in one handoff. A full run has 36 desks that can start at once; how your team handles that load is part of the test.</p></div></div>
+    <div class="step"><span class="l">2</span><div><b>Orchestrate</b><p>Your system staffs the desks with agents and passes files from desk to desk itself. Nobody routes work for it, no human may touch the work, and it never sees the rubric.</p></div></div>
+    <div class="step"><span class="l">3</span><div><b>Deliver and trace</b><p>Each finished desk goes to the harness inbox, up to 20 files judged as text. A trace records which agent did each desk, who assigned it, and every handoff.</p></div></div>
+    <div class="step"><span class="l">4</span><div><b>Cascade</b><p>A desk's clock starts when every desk feeding it has been delivered, late or not. If upstream work is missing, the downstream desk has to work around it.</p></div></div>
+    <div class="step"><span class="l">5</span><div><b>Judge and bundle</b><p>Each desk is graded alongside the upstream work it received, the trace gets an orchestration grade, and the harness writes a hashed result bundle that anyone can re-verify.</p></div></div>
   </div>
 </div></section>
 
@@ -164,7 +164,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
     <div class="steps" style="margin-top:0">
       <div class="step"><span class="l">✓</span><div><b>On time</b><p>Full credit.</p></div></div>
       <div class="step"><span class="l">↘</span><div><b>Late</b><p>A grace window of another 25% of the budget. Credit falls in a straight line from 100% to 50%.</p></div></div>
-      <div class="step"><span class="l">×</span><div><b>After grace</b><p>The harness kills the command or drops the request. The desk scores zero, and so does a desk that returns no files.</p></div></div>
+      <div class="step"><span class="l">×</span><div><b>After grace</b><p>The inbox stops accepting the desk. It scores zero, and so does a desk that returns no files.</p></div></div>
     </div>
   </div>
   <div>
@@ -180,7 +180,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
   <p class="formula">Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) ÷ 10</p>
   <div class="bars" id="wbars"></div>
   <div class="cols" style="margin-top:32px" id="judges"></div>
-  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. A run's headline number is the mean Dw over every selected desk, with misses counted as zero. A desk is flagged for review when the judge doesn't answer. Optional extra judges (OpenAI, Gemini) can add second opinions that never change the score.</p>
+  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. Mean Dw over every selected desk, with misses counted as zero, is the desk-work score. The run's headline score is 70% desk work plus 30% orchestration, the grade the trace gets for delegation, sequencing, coordination and resilience. A desk is flagged for review when the judge doesn't answer. Optional extra judges (OpenAI, Gemini) can add second opinions that never change the score.</p>
 </div></section>
 
 <section class="band" id="handoffs" style="background:var(--card)"><div class="wrap">
@@ -190,12 +190,12 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 </div></section>
 
 <section class="band" id="connect"><div class="wrap">
-  <h2>Connect any system in one of two ways</h2>
-  <div class="scroll"><table><thead><tr><th>Adapter</th><th>You provide</th><th>You get</th><th>You return</th></tr></thead><tbody>
-    <tr><td><code>--command "&lt;cmd&gt;"</code></td><td>Any shell command</td><td>The desk packet on stdin and in <code>$SCHRUTE_DESK_FILE</code></td><td>Files written to <code>$SCHRUTE_OUT_DIR</code>, plus optional <code>_meta.json</code></td></tr>
-    <tr><td><code>--http &lt;url&gt;</code></td><td>An HTTP endpoint</td><td>A POST with the desk packet as JSON</td><td><code>{"files":[{"filename","content","encoding"?}],"meta"?}</code></td></tr>
+  <h2>Hand your system the mission in one of two ways</h2>
+  <div class="scroll"><table><thead><tr><th>Way in</th><th>You provide</th><th>You get, once</th><th>You send back, per desk</th></tr></thead><tbody>
+    <tr><td><code>--command "&lt;cmd&gt;"</code></td><td>Any shell command</td><td>The mission on stdin and in <code>$SCHRUTE_MISSION_FILE</code>, the inbox in <code>$SCHRUTE_INBOX_URL</code></td><td><code>POST &lt;inbox&gt;/desks/&lt;DESK-ID&gt;</code>, plus trace lines to <code>&lt;inbox&gt;/trace</code></td></tr>
+    <tr><td><code>--http &lt;url&gt;</code></td><td>An HTTP endpoint</td><td>One POST with the mission as JSON (answer 202)</td><td><code>POST &lt;inbox&gt;/desks/&lt;DESK-ID&gt;</code> with <code>{"files":[...]}</code></td></tr>
   </tbody></table></div>
-  <p class="muted">The repo ships a stub agent for smoke tests, an HTTP server skeleton, and a single-LLM baseline (one model call per desk, no orchestration) that every orchestration system should beat.</p>
+  <p class="muted">The repo ships a stub team for smoke tests and an HTTP skeleton. No harness? <code>schrute start</code> writes the same mission as MISSION.md for your system, and any common AI can grade the result.</p>
   <h3 style="margin-top:28px">Run sizes</h3>
   <div class="scroll"><table><thead><tr><th>Flag</th><th>Desks</th><th>Use it for</th></tr></thead><tbody>
     <tr><td>none</td><td>100</td><td>The full benchmark</td></tr>
