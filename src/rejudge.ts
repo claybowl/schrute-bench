@@ -1,10 +1,13 @@
 import { randomInt } from "node:crypto";
-import { readDeskFiles, readJudging, readRun } from "./bundle.js";
+import { readDeskFiles, readJudging, readRun, readUpstream } from "./bundle.js";
 import { loadDesks } from "./desks.js";
 import { buildJudgePrompt, runJudge, type JudgeConfig } from "./judges.js";
 import { combine, dw, isDelivered } from "./scoring.js";
 
 export interface RejudgeReport {
+  bundleSha256?: string;
+  judgedWith?: string;
+  checkedAt?: string;
   sampled: { deskId: string; claimedRawDw: number | null; rejudgedRawDw: number | null; diff: number | null; errors: string[] }[];
   meanAbsDiff: number | null;
   maxAbsDiff: number | null;
@@ -36,7 +39,7 @@ export async function rejudgeSample(
 
   const sampled: RejudgeReport["sampled"] = [];
   for (const deskId of picked) {
-    const prompt = buildJudgePrompt(desks.get(deskId)!, await readDeskFiles(dir, run, deskId), opts.config.maxWorkChars);
+    const prompt = buildJudgePrompt(desks.get(deskId)!, await readDeskFiles(dir, run, deskId), opts.config.maxWorkChars, await readUpstream(dir, run, desks.get(deskId)!, desks));
     const settled = await Promise.allSettled(active.map((j) => runJudge(j, env[j.apiKeyEnv]!, prompt, opts.fetchImpl)));
     const verdicts = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
     const errors = settled.flatMap((s, i) => (s.status === "rejected" ? [`${active[i]!.provider}: ${String((s.reason as Error)?.message ?? s.reason)}`] : []));

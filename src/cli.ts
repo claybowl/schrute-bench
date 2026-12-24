@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { resolve } from "node:path";
-import { commandAdapter } from "./adapters/command.js";
-import { httpAdapter } from "./adapters/http.js";
-import type { Adapter } from "./adapters/types.js";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { computeManifest, VERIFICATION_FILE } from "./bundle.js";
+import { checkKit, gradeKit, packKit, readKit, startKit } from "./kit.js";
+import { commandSystem, httpSystem } from "./systems.js";
+import { runMission, type MissionSystem } from "./mission-runner.js";
 import { writeRunBundle } from "./bundle.js";
 import { criticalPathMin, loadDesks, selectDesks, type Selection } from "./desks.js";
 import { judgeBundle } from "./judge-run.js";
-import { loadJudgeConfig, type JudgeConfig } from "./judges.js";
-import { runBenchmark } from "./runner.js";
+import { claudeCodeText, loadJudgeConfig, modelText, type JudgeConfig } from "./judges.js";
 import type { Summary } from "./scoring.js";
 import type { JudgeProvider, RunRecord } from "./types.js";
 import { verifyBundle, type VerifyReport } from "./verify.js";
@@ -20,7 +21,22 @@ import { BENCHMARK, BENCHMARK_VERSION, HARNESS_VERSION } from "./version.js";
 
 const HELP = `schrute ${HARNESS_VERSION}: the ${BENCHMARK} benchmark for AI agent orchestration systems
 
-Usage:
+Take the benchmark, grade it with any AI, and send the result to the leaderboard as a pull request.
+
+Mission mode: hand your orchestration system the whole job, grade with any AI, submit by PR:
+  schrute start --system "<name>" [--dept ENG | --level 5 | --desks ID,ID] [--out schrute-run]
+              write MISSION.md: every desk, the org chart and the dependency graph, for your system in one handoff
+  schrute check <run-folder>
+              check out/ and the orchestration trace (a real team, dependency order, every handoff)
+  schrute grade <run-folder> --grader "<AI you grade with>" [--api claude|openai|gemini | --claude-code]
+              write grading prompts (one per desk, plus orchestration) to paste into that AI; save each reply as
+              grading/<name>.json. With --api or --claude-code it grades for you
+  schrute pack <run-folder> [--out submission] [--grader "<AI>"]
+              build the submission folder for the leaderboard pull request
+  schrute submit <bundle-dir> [--leaderboard owner/repo] [--dry-run]
+              open the pull request (needs GITHUB_TOKEN or the GitHub CLI); or upload the folder on GitHub
+
+Timed: the harness hands your system the mission and owns the clock (the official track):
   schrute desks [--dept ENG] [--level 5]
   schrute run (--command "<shell command>" | --http <url>) --system "<name>"
               [--dept ENG | --level 5 | --desks ID,ID] [--out runs] [--time-scale 1] [--untimed]
@@ -33,11 +49,15 @@ Usage:
               [--concurrency 4] [--force] [--judge-model claude=<model>]
   schrute verify <bundle-dir> [--json]
 
+  The system gets the whole mission once (stdin / $SCHRUTE_MISSION_FILE, or a POST to --http) and delivers each
+  desk to the harness inbox ($SCHRUTE_INBOX_URL) as its team finishes it. Each desk's clock starts when every desk
+  feeding it has been delivered.
   --untimed enters the Open division: no deadlines, no penalty for time, elapsed time is recorded.
   Open runs rank on their own board and never on the Timed podium.
 
 Maintainers:
-  schrute rejudge <bundle-dir> [--sample 10] [--tolerance 1.5] [--json]
+  schrute rejudge <bundle-dir> [--sample 10] [--tolerance 1.5] [--json] [--write]
+              --write records the result in verification.json (the ✅ verified badge)
   schrute board <submissions-dir> [--out .]
 
 Submitting uses GITHUB_TOKEN, GH_TOKEN or a signed-in GitHub CLI.
@@ -99,10 +119,95 @@ async function main(argv: string[]): Promise<number> {
       json: { type: "boolean" }, help: { type: "boolean", short: "h" },
       practice: { type: "boolean" }, untimed: { type: "boolean" }, "extra-judges": { type: "boolean" }, "claude-code": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
       sample: { type: "string" }, tolerance: { type: "string" },
+      grader: { type: "string" }, api: { type: "string" }, write: { type: "boolean" },
     },
   });
 
   switch (cmd) {
+    case "start": {
+      if (!values.system) throw new Error('--system is required: the name of the orchestration system you are testing, e.g. --system "my-crew"');
+      const sel = selection(values);
+      const desks = selectDesks(loadDesks(), sel);
+      const out = values.out ?? "schrute-run";
+      const kit = await startKit(resolve(out), values.system, desks, sel);
+      console.log(`Mission ${kit.runId}: ${desks.length} desks, written to ${resolve(out)}\n`);
+      console.log(`Give ${join(out, "MISSION.md")} (or mission.json) to your orchestration system in one handoff.`);
+      console.log(`It staffs the desks with agents, runs them in dependency order, and writes the work and its trace to ${join(out, "out")}/.`);
+      console.log(`\nWhen it's done: schrute check ${out}`);
+      return 0;
+    }
+    case "check": {
+      const dir = positionals[0];
+      if (!dir) throw new Error("usage: schrute check <run-folder>");
+      const r = await checkKit(resolve(dir));
+      console.log(`${r.delivered.length} desks delivered${r.missing.length ? `, ${r.missing.length} delivered nothing and score zero (${r.missing.slice(0, 5).join(", ")}${r.missing.length > 5 ? ", ..." : ""})` : ""}.`);
+      console.log(`Trace: ${r.events} events, ${r.agents.length} agents, orchestrators ${r.orchestrators.join(", ") || "none named"}, handoffs ${r.handoffs.found}/${r.handoffs.expected}, reviews ${r.reviews}, most desks at once ${r.maxParallel}.`);
+      if (!r.ok) {
+        console.log("\nNot ready to submit:");
+        for (const p of r.problems.slice(0, 30)) console.log(`  ✗ ${p}`);
+        if (r.problems.length > 30) console.log(`  ... and ${r.problems.length - 30} more`);
+        return 1;
+      }
+      console.log(`\nChecks out. Next: schrute grade ${dir} --grader "<the AI you grade with>"`);
+      return 0;
+    }
+    case "grade": {
+      const dir = positionals[0];
+      if (!dir) throw new Error('usage: schrute grade <run-folder> --grader "<AI>" [--api claude|openai|gemini | --claude-code]');
+      const config = loadJudgeConfig();
+      let auto: Parameters<typeof gradeKit>[1]["auto"];
+      if (values.api || values["claude-code"]) {
+        const provider = (values.api ?? "claude") as JudgeProvider;
+        const spec = [...config.judges, ...(config.extras ?? [])].find((j) => j.provider === provider);
+        if (!spec) throw new Error(`unknown --api ${provider} (expected claude, openai or gemini)`);
+        const key = process.env[spec.apiKeyEnv];
+        if (!key && !(provider === "claude" && values["claude-code"])) throw new Error(`--api ${provider} needs ${spec.apiKeyEnv} set${provider === "claude" ? ", or use --claude-code" : ""}`);
+        auto = { label: `${spec.provider}:${spec.model}`, call: async (prompt) => (key ? modelText(spec, key, prompt) : (await claudeCodeText(spec, prompt)).text) };
+      } else if (!values.grader && !(await readKit(resolve(dir))).grader) {
+        throw new Error('say which AI you will grade with, e.g. --grader "ChatGPT (GPT-5)" or --grader "Gemini 2.5 Pro"');
+      }
+      const r = await gradeKit(resolve(dir), { grader: values.grader, auto, role: config.judges[0]!.role, maxWorkChars: config.maxWorkChars, log });
+      if (auto) console.log(`\nGraded ${r.graded.length}.${r.missing.length ? ` ${r.missing.length} failed; run grade again to retry them.` : ""}`);
+      else if (r.missing.length) {
+        console.log(`\nWrote ${r.prompts.length} grading prompts in ${join(dir, "grading")}/. Paste each into a fresh chat with your AI and save its reply beside it:`);
+        for (const n of r.missing) console.log(`  ${n === "orchestration" ? "ORCHESTRATION" : n}.md  ->  ${n}.json`);
+      } else console.log("\nEverything is graded.");
+      if (!r.missing.length) console.log(`Next: schrute pack ${dir}`);
+      return 0;
+    }
+    case "pack": {
+      const dir = positionals[0];
+      if (!dir) throw new Error("usage: schrute pack <run-folder> [--out submission]");
+      const outRoot = resolve(values.out ?? "submission");
+      const { dir: bundle, run } = await packKit(resolve(dir), outRoot, values.grader);
+      const report = await verifyBundle(bundle);
+      printReport(report);
+      if (!report.ok) return 1;
+      if (report.summary) printSummary(report.summary);
+      if (report.runScore != null) console.log(`Orchestration ${report.orchestration} / 10. Run score ${report.runScore} / 10.`);
+      const folder = bundle.slice(outRoot.length + 1).split(/[\\/]/)[0];
+      console.log(`\nSubmission ready: ${bundle}`);
+      console.log("\nOpen the leaderboard pull request, either way:");
+      console.log(`  • From the terminal:  schrute submit ${bundle}`);
+      console.log(`  • In the browser: open https://github.com/${DEFAULT_LEADERBOARD_REPO}/upload/main/submissions,`);
+      console.log(`    drag the folder ${join(outRoot, folder!)} onto the page, and choose "Create a new branch ... and start a pull request".`);
+      console.log(`    (GitHub forks the repo for you if you can't write to it.) Run ${run.runId}.`);
+      return 0;
+    }
+    case "submit": {
+      const dir = positionals[0];
+      if (!dir) throw new Error("usage: schrute submit <bundle-dir>");
+      const bundle = resolve(dir);
+      const report = await verifyBundle(bundle);
+      printReport(report);
+      if (!report.ok) return 1;
+      if (!report.summary) throw new Error("bundle is not graded yet");
+      const token = values["dry-run"] ? "" : await findGitHubToken();
+      if (token === null) throw new Error("no GitHub token. Set GITHUB_TOKEN or run `gh auth login`, or upload the folder in the browser (see `schrute pack` output)");
+      const res = await submitBundle(bundle, { repo: values.leaderboard ?? DEFAULT_LEADERBOARD_REPO, token, report, dryRun: values["dry-run"], log });
+      if (res.url) console.log(`\nSubmitted: ${res.url}`);
+      return 0;
+    }
     case "desks": {
       const desks = selectDesks(loadDesks(), selection(values));
       for (const d of desks) console.log(`${d.id.padEnd(24)} ${String(d.timeBudgetMin).padStart(2)} min  ${d.title}${d.upstreamDeskIds.length ? `  <- ${d.upstreamDeskIds.join(", ")}` : ""}`);
@@ -116,14 +221,14 @@ async function main(argv: string[]): Promise<number> {
       const desks = selectDesks(loadDesks(), sel);
       const timeScale = values["time-scale"] ? Number(values["time-scale"]) : 1;
       if (!(timeScale > 0)) throw new Error("--time-scale must be a positive number");
-      const adapter: Adapter = values.command ? commandAdapter(values.command) : httpAdapter(values.http!);
-      log(`${BENCHMARK} ${BENCHMARK_VERSION}: ${desks.length} desks against "${values.system}" via ${adapter.kind}; shortest possible run ${Math.round(criticalPathMin(desks) * timeScale)} min`);
+      const system: MissionSystem = values.command ? commandSystem(values.command) : httpSystem(values.http!);
       const untimed = Boolean(values.untimed);
       if (untimed && values["time-scale"]) throw new Error("--untimed and --time-scale cannot be combined");
-      const outcome = await runBenchmark(desks, adapter, { timeScale, untimed, log });
+      log(`${BENCHMARK} ${BENCHMARK_VERSION}: one mission of ${desks.length} desks for "${values.system}"; shortest possible run ${Math.round(criticalPathMin(desks) * timeScale)} min`);
+      const outcome = await runMission(desks, system, { timeScale, untimed, log });
       const record: RunRecord = {
         benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION,
-        runId: outcome.runId, system: values.system, adapter: { kind: adapter.kind, target: adapter.target },
+        runId: outcome.runId, system: values.system, adapter: { kind: system.kind, target: system.target }, mission: true,
         selection: {
           mode: sel.mode,
           value: sel.mode === "dept" ? sel.dept : sel.mode === "level" ? String(sel.level) : sel.mode === "desks" ? sel.ids.join(",") : null,
@@ -132,8 +237,12 @@ async function main(argv: string[]): Promise<number> {
         timeScale, division: untimed ? "open" : "timed", startedAt: outcome.startedAt, endedAt: outcome.endedAt, desks: outcome.records,
       };
       const dir = resolve(values.out ?? "runs", outcome.runId);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "trace.jsonl"), outcome.trace);
       await writeRunBundle(dir, record, outcome.files);
       log(`bundle written to ${dir}`);
+      const check = await verifyBundle(dir);
+      for (const p of check.problems.filter((p) => p.startsWith("trace:"))) console.log(`  ✗ ${p}`);
       console.log(`\nNext: schrute score ${dir}   (grades it and opens your leaderboard pull request)`);
       return 0;
     }
@@ -189,6 +298,10 @@ async function main(argv: string[]): Promise<number> {
       const report = await rejudgeSample(resolve(dir), {
         config: loadJudgeConfig(), sample: Number(values.sample ?? 10), tolerance: values.tolerance ? Number(values.tolerance) : undefined, log,
       });
+      if (values.write) {
+        const { bundleSha256 } = await computeManifest(resolve(dir));
+        await writeFile(join(resolve(dir), VERIFICATION_FILE), `${JSON.stringify({ ...report, bundleSha256, judgedWith: loadJudgeConfig().judges.map((j) => `${j.provider}:${j.model}`).join(","), checkedAt: new Date().toISOString() }, null, 2)}\n`);
+      }
       if (values.json) console.log(JSON.stringify(report, null, 2));
       else console.log(`Re-judged ${report.sampled.length} desks: mean |diff| ${report.meanAbsDiff}, max ${report.maxAbsDiff}, tolerance ${report.tolerance}. ${report.pass ? "PASS" : "FAIL"}`);
       return report.pass ? 0 : 1;

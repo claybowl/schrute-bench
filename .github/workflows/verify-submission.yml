@@ -29,8 +29,8 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files?per_page=100" --paginate > files.json
-          bad=$(jq -rs 'add | .[] | select((.filename | startswith("submissions/") | not) or .status != "added") | .filename' files.json)
-          if [ -n "$bad" ]; then echo "PR may only add new files under submissions/:"; echo "$bad"; exit 1; fi
+          bad=$(jq -rs 'add | .[] | select((.filename | startswith("submissions/") | not) or .status != "added" or (.filename | endswith("/verification.json"))) | .filename' files.json)
+          if [ -n "$bad" ]; then echo "PR may only add new files under submissions/ (and never verification.json, which maintainers write):"; echo "$bad"; exit 1; fi
           dirs=$(jq -rs 'add | .[].filename | split("/")[0:3] | join("/")' files.json | sort -u)
           if [ "$(echo "$dirs" | wc -l)" -ne 1 ]; then echo "PR must add exactly one bundle folder:"; echo "$dirs"; exit 1; fi
           echo "bundle=$dirs" >> "$GITHUB_OUTPUT"
@@ -59,10 +59,13 @@ jobs:
       - name: Verify the bundle
         run: node dist/src/cli.js verify "pr/${{ steps.scope.outputs.bundle }}" --json | tee verify.json
 
+      # Without a judge key the check still verifies the bundle; the row is listed as self-graded, unverified.
       - name: Re-judge a sample of desks
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: node dist/src/cli.js rejudge "pr/${{ steps.scope.outputs.bundle }}" --sample "$SAMPLE" --tolerance "$TOLERANCE" --json | tee rejudge.json
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "No ANTHROPIC_API_KEY secret: skipping the re-grade sample."; exit 0; fi
+          node dist/src/cli.js rejudge "pr/${{ steps.scope.outputs.bundle }}" --sample "$SAMPLE" --tolerance "$TOLERANCE" --json | tee rejudge.json
 
       - name: Post the result on the PR
         if: always()
@@ -77,6 +80,8 @@ jobs:
             fi
             if [ -s rejudge.json ]; then
               jq -r '"- Re-judged " + (.sampled | length | tostring) + " desks: mean |diff| " + (.meanAbsDiff | tostring) + " (tolerance " + (.tolerance | tostring) + ") " + (if .pass then "✅" else "❌" end)' rejudge.json
+            else
+              echo "- Re-grade sample: not run here. A maintainer can run \`schrute rejudge <bundle> --write\` to add the ✅ verified badge."
             fi
             echo ""
             echo "_A maintainer merges after review._"

@@ -4,9 +4,14 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { computeManifest, readJudging, readRun, type Manifest } from "./bundle.js";
 import { loadDesks, upstreamInSet } from "./desks.js";
-import { CURRENT_JUDGE_VERSION, loadJudgeConfig, promptSha256 } from "./judges.js";
+import { CURRENT_JUDGE_VERSION, loadJudgeConfig, promptSha256, SELF_GRADED } from "./judges.js";
 import { applyCredit, combine, dw, GRACE_FRACTION, isDelivered, lateCredit, summarize, type Summary } from "./scoring.js";
 import { BENCHMARK, BENCHMARK_VERSION } from "./version.js";
+import { checkTrace, parseTrace } from "./trace.js";
+import { orchScore, runScore, type OrchestrationRecord } from "./orchestration.js";
+
+const TRACE_FILE = "trace.jsonl";
+const ORCHESTRATION_FILE = "orchestration.json";
 
 export interface VerifyReport {
   ok: boolean;
@@ -18,6 +23,9 @@ export interface VerifyReport {
   problems: string[];
   notes: string[];
   summary: Summary | null;
+  /** Mission runs: the orchestration grade (0-10) and the run score that combines it with mean Dw. */
+  orchestration: number | null;
+  runScore: number | null;
   bundleSha256: string;
 }
 
@@ -99,15 +107,22 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
     official = false;
     notes.push("not judged yet");
   } else {
-    const pinned = loadJudgeConfig(judging.judgeConfigVersion === "custom" ? CURRENT_JUDGE_VERSION : judging.judgeConfigVersion);
-    if (judging.judgeConfigVersion !== CURRENT_JUDGE_VERSION) {
+    const self = judging.judgeConfigVersion === SELF_GRADED;
+    const pinned = self ? null : loadJudgeConfig(judging.judgeConfigVersion === "custom" ? CURRENT_JUDGE_VERSION : judging.judgeConfigVersion);
+    if (self) {
       official = false;
-      notes.push(`judged with judge config v${judging.judgeConfigVersion}; official runs use v${CURRENT_JUDGE_VERSION}`);
-    }
-    const pinnedModels = pinned.judges.map((j) => `${j.provider}:${j.model}`).join(",");
-    if (judging.judgeConfigVersion === "custom" || judging.judges.map((j) => `${j.provider}:${j.model}`).join(",") !== pinnedModels) {
-      official = false;
-      notes.push("judged with custom judge models: not an official run");
+      notes.push(`self-graded with ${judging.judges.map((j) => j.model).join(", ") || "an unnamed AI"}: ranked with the grader shown, until a maintainer re-grade verifies it`);
+      if (judging.judges.length !== 1 || judging.judges[0]!.provider !== "self" || !judging.judges[0]!.model.trim()) problems.push("a self-graded run must name exactly one grader");
+    } else if (pinned) {
+      if (judging.judgeConfigVersion !== CURRENT_JUDGE_VERSION) {
+        official = false;
+        notes.push(`judged with judge config v${judging.judgeConfigVersion}; official runs use v${CURRENT_JUDGE_VERSION}`);
+      }
+      const pinnedModels = pinned.judges.map((j) => `${j.provider}:${j.model}`).join(",");
+      if (judging.judgeConfigVersion === "custom" || judging.judges.map((j) => `${j.provider}:${j.model}`).join(",") !== pinnedModels) {
+        official = false;
+        notes.push("judged with custom judge models: not an official run");
+      }
     }
     if (judging.promptSha256 !== promptSha256()) {
       official = false;
@@ -128,7 +143,11 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
         continue;
       }
       for (const v of j.verdicts) {
-        const spec = pinned.judges.find((p) => p.provider === v.judge);
+        if (self) {
+          if (v.judge !== "self") problems.push(`${j.deskId}: self-graded run has a ${v.judge} verdict`);
+          continue;
+        }
+        const spec = pinned!.judges.find((p) => p.provider === v.judge);
         if (official && spec && spec.model !== v.model) problems.push(`${j.deskId}: ${v.judge} verdict came from ${v.model}, expected ${spec.model}`);
       }
       const raw = dw(combine(j.verdicts));
@@ -140,10 +159,50 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
       official = false;
       notes.push(`${summary.unscored} desks unscored: re-run judge`);
     }
-    const partial = judging.desks.filter((j) => j.verdicts.length && j.verdicts.length < pinned.judges.length).length;
+    const needed = pinned ? pinned.judges.length : 1;
+    const partial = judging.desks.filter((j) => j.verdicts.length && j.verdicts.length < needed).length;
     if (partial) {
       official = false;
-      notes.push(`${partial} desks scored by fewer than the ${pinned.judges.length} pinned judges: not an official run`);
+      notes.push(`${partial} desks scored by fewer than the ${needed} pinned judges: not an official run`);
+    }
+  }
+
+  let orchestration: number | null = null;
+  let finalScore: number | null = null;
+  if (run.mission) {
+    const tracePath = join(dir, TRACE_FILE);
+    if (!existsSync(tracePath)) problems.push(`mission run has no ${TRACE_FILE}`);
+    else {
+      const { events, problems: parseProblems } = parseTrace(await readFile(tracePath, "utf8"));
+      problems.push(...parseProblems);
+      const delivered = new Set(run.desks.filter((d) => isDelivered(d.status)).map((d) => d.deskId));
+      const report = checkTrace(events, run.desks.map((d) => desks.get(d.deskId)!).filter(Boolean), delivered, run.startedAt);
+      problems.push(...report.problems.map((p) => `trace: ${p}`));
+      for (const rec of run.desks) {
+        const t = report.desks[rec.deskId];
+        // Self-run missions take their timings from the trace; harness missions keep the harness clock.
+        if (run.adapter.kind === "manual" && delivered.has(rec.deskId) && t && (t.startedAt !== rec.releasedAt || t.finishedAt !== rec.finishedAt)) problems.push(`${rec.deskId}: timings in run.json do not match the trace`);
+      }
+      const orchPath = join(dir, ORCHESTRATION_FILE);
+      if (!existsSync(orchPath)) {
+        if (judging) {
+          official = false;
+          notes.push(`orchestration not graded yet: re-run judge`);
+          if (judging.judgeConfigVersion === SELF_GRADED) problems.push(`mission run has no ${ORCHESTRATION_FILE}`);
+        }
+      } else {
+        const o = JSON.parse(await readFile(orchPath, "utf8")) as OrchestrationRecord;
+        if (o.score !== orchScore(o.scores)) problems.push(`orchestration score ${o.score} does not recompute (expected ${orchScore(o.scores)})`);
+        orchestration = o.score;
+        if (judging?.judgeConfigVersion !== SELF_GRADED) {
+          const pinnedJudge = loadJudgeConfig().judges[0]!;
+          if (o.grader !== `${pinnedJudge.provider}:${pinnedJudge.model}`) {
+            official = false;
+            notes.push(`orchestration graded by ${o.grader}, not the pinned judge`);
+          }
+        }
+        if (summary) finalScore = runScore(summary.meanDw, o.score);
+      }
     }
   }
 
@@ -155,6 +214,8 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
     problems,
     notes,
     summary,
+    orchestration,
+    runScore: finalScore,
     bundleSha256: actual.bundleSha256,
   };
 }

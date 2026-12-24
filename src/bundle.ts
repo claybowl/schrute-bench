@@ -10,9 +10,17 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import type { JudgingRecord, RunRecord, SubmittedFile } from "./types.js";
+import type { Desk, JudgingRecord, RunRecord, SubmittedFile } from "./types.js";
+import { upstreamInSet } from "./desks.js";
+import type { UpstreamWork } from "./judges.js";
 
 const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+
+/**
+ * Written by a maintainer after re-grading a sample of desks with the pinned judge. It sits beside
+ * the bundle but outside its hash, and submitters may not add it (CI rejects it).
+ */
+export const VERIFICATION_FILE = "verification.json";
 
 export interface Manifest {
   files: Record<string, string>;
@@ -31,7 +39,7 @@ async function walk(root: string, dir = root): Promise<string[]> {
 
 export async function computeManifest(dir: string): Promise<Manifest> {
   const files: Record<string, string> = {};
-  for (const rel of await walk(dir)) if (rel !== "manifest.json") files[rel] = sha256(await readFile(join(dir, rel)));
+  for (const rel of await walk(dir)) if (rel !== "manifest.json" && rel !== VERIFICATION_FILE) files[rel] = sha256(await readFile(join(dir, rel)));
   const bundleSha256 = sha256(Object.entries(files).map(([k, v]) => `${v}  ${k}\n`).join(""));
   return { files, bundleSha256 };
 }
@@ -65,6 +73,18 @@ export async function readDeskFiles(dir: string, run: RunRecord, deskId: string)
   const rec = run.desks.find((d) => d.deskId === deskId);
   if (!rec) return [];
   return Promise.all(rec.files.map(async (f) => ({ filename: f.filename, content: await readFile(join(dir, "files", deskId, ...f.filename.split("/"))) })));
+}
+
+/** The work each upstream desk in the run handed to `desk`, for the judge. */
+export async function readUpstream(dir: string, run: RunRecord, desk: Desk, all: Map<string, Desk>): Promise<UpstreamWork[]> {
+  const selected = new Set(run.desks.map((d) => d.deskId));
+  return Promise.all(
+    upstreamInSet(desk, selected).map(async (id) => {
+      const rec = run.desks.find((d) => d.deskId === id)!;
+      const delivered = rec.status === "submitted" || rec.status === "late";
+      return { deskId: id, title: all.get(id)?.title ?? id, delivered, files: delivered ? await readDeskFiles(dir, run, id) : [] };
+    }),
+  );
 }
 
 export async function readJudging(dir: string): Promise<JudgingRecord | null> {
