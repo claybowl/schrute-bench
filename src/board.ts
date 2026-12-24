@@ -1,7 +1,8 @@
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { readRun } from "./bundle.js";
+import { readJudging, readRun, VERIFICATION_FILE } from "./bundle.js";
+import { SELF_GRADED } from "./judges.js";
 import { verifyBundle } from "./verify.js";
 
 export interface BoardRow {
@@ -11,6 +12,11 @@ export interface BoardRow {
   category: "full" | "lite";
   division: "timed" | "open";
   official: boolean;
+  /** Who graded it: the pinned judge's model, or the AI a self-graded run names. */
+  gradedBy: string;
+  selfGraded: boolean;
+  /** A maintainer re-graded a sample with the pinned judge and it held up. */
+  verified: boolean;
   desks: number;
   late: number;
   missed: number;
@@ -34,8 +40,13 @@ export async function buildBoard(dir: string, log: (l: string) => void = () => {
       }
       const run = await readRun(path);
       const s = report.summary;
+      const judging = await readJudging(path);
+      const selfGraded = judging?.judgeConfigVersion === SELF_GRADED;
+      const verification = existsSync(join(path, VERIFICATION_FILE)) ? (JSON.parse(await readFile(join(path, VERIFICATION_FILE), "utf8")) as { pass?: boolean; bundleSha256?: string }) : null;
       rows.push({
-        system: run.system, runId, meanDw: s.meanDw, category: report.category, division: report.division, official: report.official, desks: s.desks,
+        system: run.system, runId, meanDw: s.meanDw, category: report.category, division: report.division, official: report.official,
+        gradedBy: (judging?.judges ?? []).map((j) => j.model).join(", "), selfGraded,
+        verified: Boolean(verification?.pass && verification.bundleSha256 === report.bundleSha256), desks: s.desks,
         late: s.byStatus.late ?? 0, missed: (s.byStatus.timeout ?? 0) + (s.byStatus.empty ?? 0) + (s.byStatus.error ?? 0),
         wallTimeMin: s.wallTimeMin, reportedCostUsd: s.reportedCostUsd, bundleSha256: report.bundleSha256, path: `${system}/${runId}`,
       });
@@ -45,16 +56,21 @@ export async function buildBoard(dir: string, log: (l: string) => void = () => {
   return rows.sort((a, b) => rank(a) - rank(b) || b.meanDw - a.meanDw);
 }
 
+function grade(r: BoardRow): string {
+  if (r.selfGraded) return `${r.gradedBy} (self-graded${r.verified ? ", ✅ verified" : ""})`;
+  return `${r.gradedBy} (${r.official ? "official" : "unofficial"} judge)`;
+}
+
 export function boardMarkdown(rows: BoardRow[]): string {
   const table = (title: string, list: BoardRow[]) =>
     list.length
       ? [
           `## ${title}`,
           "",
-          "| # | System | Mean Dw | Settings | Late | Missed | Wall time | Cost | Run |",
+          "| # | System | Mean Dw | Graded by | Late | Missed | Wall time | Cost | Run |",
           "|---|---|---|---|---|---|---|---|---|",
           ...list.map((r, i) =>
-            `| ${i + 1} | ${r.system} | **${r.meanDw}** | ${r.official ? "official" : "unofficial"} | ${r.late} | ${r.missed} | ${r.wallTimeMin} min | ${r.reportedCostUsd != null ? `$${r.reportedCostUsd}` : "n/a"} | [${r.runId}](submissions/${r.path}) |`,
+            `| ${i + 1} | ${r.system} | **${r.meanDw}** | ${grade(r)} | ${r.late} | ${r.missed} | ${r.wallTimeMin} min | ${r.reportedCostUsd != null ? `$${r.reportedCostUsd}` : "n/a"} | [${r.runId}](submissions/${r.path}) |`,
           ),
           "",
         ].join("\n")
@@ -62,7 +78,7 @@ export function boardMarkdown(rows: BoardRow[]): string {
   return [
     "# Schrute-100 leaderboard",
     "",
-    "Mean Dw (0-10) over every desk in the run; missed desks count as zero, late desks at reduced credit. Self-reported results, verified and spot re-judged by CI.",
+    "Mean Dw (0-10) over every desk in the run; missed desks count as zero, late desks at reduced credit. Each row says which AI graded it. Self-graded rows are marked ✅ verified once a maintainer re-grades a sample of desks with the pinned judge and the scores hold up.",
     "",
     "# Timed division",
     "",
@@ -72,7 +88,7 @@ export function boardMarkdown(rows: BoardRow[]): string {
     table("Timed: Lite (department or level slices)", rows.filter((r) => r.division === "timed" && r.category === "lite")),
     "# Open division",
     "",
-    "No deadlines and no time penalty; elapsed time is recorded and shown. Same judge, same rubric. Open scores are not comparable with Timed scores.",
+    "No deadlines and no time penalty; elapsed time is recorded and shown. Same rubric. Prompt Kit runs land here. Open scores are not comparable with Timed scores, and scores from different graders are only roughly comparable.",
     "",
     table("Open: Full (100 desks)", rows.filter((r) => r.division === "open" && r.category === "full")),
     table("Open: Lite (department or level slices)", rows.filter((r) => r.division === "open" && r.category === "lite")),

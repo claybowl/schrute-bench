@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { computeManifest, readJudging, readRun, type Manifest } from "./bundle.js";
 import { loadDesks, upstreamInSet } from "./desks.js";
-import { CURRENT_JUDGE_VERSION, loadJudgeConfig, promptSha256 } from "./judges.js";
+import { CURRENT_JUDGE_VERSION, loadJudgeConfig, promptSha256, SELF_GRADED } from "./judges.js";
 import { applyCredit, combine, dw, GRACE_FRACTION, isDelivered, lateCredit, summarize, type Summary } from "./scoring.js";
 import { BENCHMARK, BENCHMARK_VERSION } from "./version.js";
 
@@ -99,15 +99,22 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
     official = false;
     notes.push("not judged yet");
   } else {
-    const pinned = loadJudgeConfig(judging.judgeConfigVersion === "custom" ? CURRENT_JUDGE_VERSION : judging.judgeConfigVersion);
-    if (judging.judgeConfigVersion !== CURRENT_JUDGE_VERSION) {
+    const self = judging.judgeConfigVersion === SELF_GRADED;
+    const pinned = self ? null : loadJudgeConfig(judging.judgeConfigVersion === "custom" ? CURRENT_JUDGE_VERSION : judging.judgeConfigVersion);
+    if (self) {
       official = false;
-      notes.push(`judged with judge config v${judging.judgeConfigVersion}; official runs use v${CURRENT_JUDGE_VERSION}`);
-    }
-    const pinnedModels = pinned.judges.map((j) => `${j.provider}:${j.model}`).join(",");
-    if (judging.judgeConfigVersion === "custom" || judging.judges.map((j) => `${j.provider}:${j.model}`).join(",") !== pinnedModels) {
-      official = false;
-      notes.push("judged with custom judge models: not an official run");
+      notes.push(`self-graded with ${judging.judges.map((j) => j.model).join(", ") || "an unnamed AI"}: ranked with the grader shown, until a maintainer re-grade verifies it`);
+      if (judging.judges.length !== 1 || judging.judges[0]!.provider !== "self" || !judging.judges[0]!.model.trim()) problems.push("a self-graded run must name exactly one grader");
+    } else if (pinned) {
+      if (judging.judgeConfigVersion !== CURRENT_JUDGE_VERSION) {
+        official = false;
+        notes.push(`judged with judge config v${judging.judgeConfigVersion}; official runs use v${CURRENT_JUDGE_VERSION}`);
+      }
+      const pinnedModels = pinned.judges.map((j) => `${j.provider}:${j.model}`).join(",");
+      if (judging.judgeConfigVersion === "custom" || judging.judges.map((j) => `${j.provider}:${j.model}`).join(",") !== pinnedModels) {
+        official = false;
+        notes.push("judged with custom judge models: not an official run");
+      }
     }
     if (judging.promptSha256 !== promptSha256()) {
       official = false;
@@ -128,7 +135,11 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
         continue;
       }
       for (const v of j.verdicts) {
-        const spec = pinned.judges.find((p) => p.provider === v.judge);
+        if (self) {
+          if (v.judge !== "self") problems.push(`${j.deskId}: self-graded run has a ${v.judge} verdict`);
+          continue;
+        }
+        const spec = pinned!.judges.find((p) => p.provider === v.judge);
         if (official && spec && spec.model !== v.model) problems.push(`${j.deskId}: ${v.judge} verdict came from ${v.model}, expected ${spec.model}`);
       }
       const raw = dw(combine(j.verdicts));
@@ -140,10 +151,11 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
       official = false;
       notes.push(`${summary.unscored} desks unscored: re-run judge`);
     }
-    const partial = judging.desks.filter((j) => j.verdicts.length && j.verdicts.length < pinned.judges.length).length;
+    const needed = pinned ? pinned.judges.length : 1;
+    const partial = judging.desks.filter((j) => j.verdicts.length && j.verdicts.length < needed).length;
     if (partial) {
       official = false;
-      notes.push(`${partial} desks scored by fewer than the ${pinned.judges.length} pinned judges: not an official run`);
+      notes.push(`${partial} desks scored by fewer than the ${needed} pinned judges: not an official run`);
     }
   }
 

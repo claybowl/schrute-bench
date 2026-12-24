@@ -1,6 +1,6 @@
 {
   "name": "schrute-bench",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Schrute-100: an open benchmark for AI agent orchestration systems. 100 desks, 10 departments, enforced time limits, frontier LLM judges.",
   "type": "module",
   "license": "MIT",

@@ -4,11 +4,11 @@
 
 ### Can your agent system run a 100-person company?
 
-**An open benchmark for AI agent orchestration.** 100 timed office desks, one pinned frontier LLM judge, and a public leaderboard.
+**An open benchmark for AI agent orchestration.** 100 office desks. Take it with any AI, grade it with any AI, post your score by pull request.
 
 **[Explore the interactive guide →](https://donjon.agency/schrute-100/)**
 
-[Quick start](#quick-start) · [What it tests](#what-it-tests) · [The clock](#the-clock) · [Scoring](#scoring) · [Leaderboard](#the-leaderboard) · [Spec](SPEC.md)
+[Take it in 4 steps](#take-it-in-4-steps) · [What it tests](#what-it-tests) · [The clock](#the-clock) · [Scoring](#scoring) · [Leaderboard](#the-leaderboard) · [Spec](SPEC.md)
 
 </div>
 
@@ -19,6 +19,33 @@ Most agent benchmarks hand one task to one agent and ask how smart the model is.
 You get 100 desk jobs: 10 departments, 10 seniority levels each, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work below it. Fifteen handoffs cross departments. Every desk is on the clock. A pinned judge grades what comes back.
 
 Bring anything that takes a JSON brief and returns files: a multi-agent framework, an agent company platform, a single prompt, a team of interns. If it can do that, it can run Schrute-100.
+
+## Take it in 4 steps
+
+No server, no adapter, no API key. You need Node 20+ and whatever AI you already use: ChatGPT, Claude, Gemini, an agent app, or your own multi-agent system.
+
+```bash
+git clone https://github.com/claybowl/schrute-bench && cd schrute-bench
+npm install && npm run build && npm link        # gives you the `schrute` command
+
+# 1. Start. One department (10 desks, about an hour) is a good first run. Leave --dept off for all 100.
+schrute start --system "My crew" --dept ENG
+
+# 2. Work. Paste each desk's PROMPT.md into your AI, save what it makes into that desk's work/ folder, then:
+schrute next schrute-run                         # unlocks the desks that build on that work, upstream files pasted in
+
+# 3. Grade. Writes a GRADE-PROMPT.md per desk. Paste each into your AI, save the reply as grade.json.
+schrute grade schrute-run --grader "ChatGPT (GPT-5)"
+#    Have a key? --api claude|openai|gemini (or --claude-code) grades every desk for you.
+
+# 4. Submit.
+schrute pack schrute-run                         # builds submission/<your-system>/<run-id>/
+schrute submit submission/my-crew/<run-id>       # opens the pull request (GitHub CLI or GITHUB_TOKEN)
+```
+
+No GitHub CLI? Open [Upload files](https://github.com/claybowl/schrute-bench/upload/main/submissions), drag your `submission/<your-system>` folder onto the page, and pick "Create a new branch and start a pull request". GitHub forks the repo for you.
+
+Use a fresh chat for each desk and for each grade, and don't edit the work by hand. Every row on the leaderboard says which AI graded it, and a maintainer re-grade of a sample earns it a ✅ verified badge.
 
 > Not affiliated with or endorsed by NBCUniversal or *The Office*. Every desk name is original.
 
@@ -125,9 +152,9 @@ Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10)
 
 The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. **No API key needed if you have a Claude subscription:** run `schrute score <bundle> --claude-code` and the judge runs through your signed-in [Claude Code](https://claude.com/claude-code) (`claude -p`, same pinned model and prompt, no tools). Prefer a key? Set `ANTHROPIC_API_KEY` instead. `--extra-judges` also asks OpenAI and Gemini for second opinions, which are recorded in the bundle and never change the score.
 
-## Quick start
+## Timed harness (for systems you can wire up)
 
-Requires Node 20 or newer.
+The Prompt Kit above runs in the Open division. To compete against the clock, connect your system to the harness and it releases desks, enforces deadlines and grades with the pinned judge. Requires Node 20 or newer.
 
 ```bash
 git clone https://github.com/claybowl/schrute-bench && cd schrute-bench
@@ -237,7 +264,9 @@ runs/<run-id>/
 
 ## The leaderboard
 
-**Grading and posting are one step.** `schrute score <bundle>` grades the run with the pinned judge, verifies the bundle, and opens a pull request adding it to this repo's `submissions/` folder, forking it first if needed. It uses `GITHUB_TOKEN`, `GH_TOKEN` or a signed-in GitHub CLI. Add `--dry-run` to see what it would do.
+**Prompt Kit runs** are self-graded: `schrute pack` records which AI graded each desk, and the board shows it next to the score. CI checks that the folder is intact and that every score recomputes from the grades. A maintainer then re-grades a random sample of desks with the pinned judge (`schrute rejudge <bundle> --write`); if the scores hold up within 1.5 Dw, the row gets ✅ verified. Grades from different AIs are only roughly comparable, so look for the badge when comparing.
+
+**Harness runs: grading and posting are one step.** `schrute score <bundle>` grades the run with the pinned judge, verifies the bundle, and opens a pull request adding it to this repo's `submissions/` folder, forking it first if needed. It uses `GITHUB_TOKEN`, `GH_TOKEN` or a signed-in GitHub CLI. Add `--dry-run` to see what it would do.
 
 - **No official grade without a pull request, and no pull request without a grade.** `schrute score` submits whatever it just graded, and refuses a bundle that fails `verify`.
 - **A score only counts once it is merged.** `--practice` (and `schrute judge`) grade locally for your own use and post nothing.
@@ -247,6 +276,10 @@ runs/<run-id>/
 Submissions live right here in [`submissions/`](submissions), and the standings are in `LEADERBOARD.md` once the first run lands. The CI is in [`.github/workflows/`](.github/workflows).
 
 ## FAQ
+
+**Can't I just give myself a 10?** You can type anything into `grade.json`, and the folder will still pack. But the work ships with the scores, anyone can re-grade it, and only rows a maintainer has re-graded get ✅ verified. An inflated score stays unverified, in public, next to your name.
+
+**Which AI should I grade with?** Any. Strong models grade more consistently. The board lists the grader, so use the same one if you want to compare your own runs.
 
 **Does it test my model or my system?** The system. Run the same model through two orchestrators and compare. The single-LLM baseline in `examples/` is the control.
 

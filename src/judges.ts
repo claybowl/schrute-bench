@@ -30,6 +30,8 @@ export interface JudgeConfig {
 
 /** Judge config that official runs must use. */
 export const CURRENT_JUDGE_VERSION = "2";
+/** judgeConfigVersion of a run graded by the submitter through the Prompt Kit, with an AI of their choice. */
+export const SELF_GRADED = "self";
 
 export function loadJudgeConfig(version = CURRENT_JUDGE_VERSION): JudgeConfig {
   return JSON.parse(readFileSync(join(packageRoot(), "judges", `v${version}.json`), "utf8")) as JudgeConfig;

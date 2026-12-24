@@ -85,7 +85,7 @@ export interface RunRecord {
   harnessVersion: string;
   runId: string;
   system: string;
-  adapter: { kind: "command" | "http" | "doer-plugin"; target: string };
+  adapter: { kind: "command" | "http" | "doer-plugin" | "manual"; target: string };
   selection: { mode: "full" | "dept" | "level" | "desks"; value: string | null; deskIds: string[] };
   timeScale: number;
   /** "timed" (default, absent in older bundles): deadlines enforced. "open": no deadlines, nothing is penalised, elapsed time is only recorded. */
@@ -96,10 +96,12 @@ export interface RunRecord {
 }
 
 export type JudgeProvider = "claude" | "openai" | "gemini";
+/** "self": graded by the submitter with an AI of their choice through the Prompt Kit; model is free text naming it. */
+export type GraderKind = JudgeProvider | "self";
 export type Scores = Record<Dimension, number>;
 
 export interface JudgeVerdict {
-  judge: JudgeProvider;
+  judge: GraderKind;
   model: string;
   scores: Scores;
   notes: string;
@@ -124,7 +126,7 @@ export interface DeskJudging {
 export interface JudgingRecord {
   judgeConfigVersion: string;
   promptSha256: string;
-  judges: { provider: JudgeProvider; model: string }[];
+  judges: { provider: GraderKind; model: string }[];
   judgedAt: string;
   desks: DeskJudging[];
 }

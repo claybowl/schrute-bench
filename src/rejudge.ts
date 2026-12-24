@@ -5,6 +5,9 @@ import { buildJudgePrompt, runJudge, type JudgeConfig } from "./judges.js";
 import { combine, dw, isDelivered } from "./scoring.js";
 
 export interface RejudgeReport {
+  bundleSha256?: string;
+  judgedWith?: string;
+  checkedAt?: string;
   sampled: { deskId: string; claimedRawDw: number | null; rejudgedRawDw: number | null; diff: number | null; errors: string[] }[];
   meanAbsDiff: number | null;
   maxAbsDiff: number | null;

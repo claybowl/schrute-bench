@@ -14,6 +14,12 @@ import type { JudgingRecord, RunRecord, SubmittedFile } from "./types.js";
 
 const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
+/**
+ * Written by a maintainer after re-grading a sample of desks with the pinned judge. It sits beside
+ * the bundle but outside its hash, and submitters may not add it (CI rejects it).
+ */
+export const VERIFICATION_FILE = "verification.json";
+
 export interface Manifest {
   files: Record<string, string>;
   bundleSha256: string;
@@ -31,7 +37,7 @@ async function walk(root: string, dir = root): Promise<string[]> {
 
 export async function computeManifest(dir: string): Promise<Manifest> {
   const files: Record<string, string> = {};
-  for (const rel of await walk(dir)) if (rel !== "manifest.json") files[rel] = sha256(await readFile(join(dir, rel)));
+  for (const rel of await walk(dir)) if (rel !== "manifest.json" && rel !== VERIFICATION_FILE) files[rel] = sha256(await readFile(join(dir, rel)));
   const bundleSha256 = sha256(Object.entries(files).map(([k, v]) => `${v}  ${k}\n`).join(""));
   return { files, bundleSha256 };
 }
