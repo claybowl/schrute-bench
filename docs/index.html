@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Schrute-100 benchmark</title>
-<meta name="claude:search" content="An interactive guide to the Schrute-100 benchmark for AI agent orchestration systems: 100 office desks across 10 departments and 10 seniority levels, wired into a dependency graph with time limits and a pinned LLM judge. Explore the office grid, open any desk's brief, deliverables and rubric, trace the critical path, and learn how runs, late credit, scoring and the leaderboard work. Styled like an annual report in white, black and vermilion.">
+<meta name="claude:search" content="An interactive guide to the Schrute-100 benchmark for AI agent orchestration systems: 100 office desks across 10 departments and 10 seniority levels, wired into a dependency graph and handed to an agent team as one mission, graded half on the desk work and half on the orchestration by any common AI. Explore the office grid, open any desk's brief, deliverables and rubric, trace the critical path, and learn how runs, late credit, scoring and the leaderboard work. Styled like an annual report in white, black and vermilion.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap">
 <style>
@@ -113,19 +113,19 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 <section class="podium" id="podium" aria-label="Leaderboard"><div class="wrap">
   <p class="kick">Leaderboard</p>
   <h2>Who runs the best company?</h2>
-  <div class="tabs" role="group" aria-label="Division"><button id="tabTimed" aria-pressed="true">Timed</button><button id="tabOpen" aria-pressed="false">Open</button></div>
-  <p id="podnote">Mean Dw out of 10 over a full 100-desk run. Every score here was graded by the pinned judge, re-verified by CI, and merged by a maintainer.</p>
+  <div class="tabs" role="group" aria-label="Division"><button id="tabOpen" aria-pressed="true">Open</button><button id="tabTimed" aria-pressed="false">Timed</button></div>
+  <p id="podnote">Score out of 10 over a full 100-desk run. Every row says which AI graded it, and CI re-checked it before a maintainer merged it.</p>
   <div class="steps3" id="steps3"></div>
-  <div class="cta"><a href="#start">Claim the top spot</a><span class="muted" style="color:inherit;opacity:.7">Run it, then <code>schrute score</code>. Your pull request is your entry.</span></div>
+  <div class="cta"><a href="#start">Claim the top spot</a><span class="muted" style="color:inherit;opacity:.7">Hand your team the mission, grade it with any AI, then <code>schrute submit</code>. Your pull request is your entry.</span></div>
   <div class="scroll" id="boardtable"></div>
 </div></section>
 
 <header class="band" id="office"><div class="wrap hero">
   <div>
     <h1>Can your agent system run a 100-person company?</h1>
-    <p class="lede" style="margin-top:16px">Schrute-100 is a benchmark for AI agent orchestration. It doesn't ask how smart the model is; it asks how well your system runs an office. You get 100 desk jobs, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work below it, every desk is on the clock, and a pinned frontier LLM judge grades what comes back.</p>
+    <p class="lede" style="margin-top:16px">Schrute-100 is a benchmark for AI agent orchestration. It doesn't ask how smart the model is; it asks how well your system runs an office. You get 100 desk jobs, from an entry-level engineer fixing a bug to the CEO writing the board memo. Your system gets the whole job in one handoff and has to staff it, sequence it and pass the work up the ladder itself. Any common AI grades what comes back: half on the desk work, half on how your system orchestrated it.</p>
     <div class="figs" id="figs"></div>
-    <p class="muted" style="font-size:13px;margin-top:14px">Bring anything that takes a JSON brief and returns files: a multi-agent framework, an agent company platform, a single prompt. Not affiliated with or endorsed by NBCUniversal or The Office. Every desk name is original.</p>
+    <p class="muted" style="font-size:13px;margin-top:14px">Bring any system that runs a team of agents: a multi-agent framework, an agent company platform, your own orchestrator. A single assistant can’t enter: the trace has to show a team. Not affiliated with or endorsed by NBCUniversal or The Office. Every desk name is original.</p>
   </div>
   <div class="office" id="officebox" aria-label="The office: 10 departments by 10 levels">
     <h3>The office floor. Departments down, seniority across. Click any desk.</h3>
@@ -147,20 +147,21 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 
 <section class="band" id="run"><div class="wrap">
   <h2>How a run works</h2>
-  <p class="lede">Your system runs the company. It gets the whole mission once and does every bit of delegating, sequencing and handing off itself. The harness only keeps the clock.</p>
+  <p class="lede">Your system runs the company. It gets the whole mission once and does every bit of delegating, sequencing and handing off itself. On the Timed track, the harness also keeps the clock.</p>
   <div class="steps">
     <div class="step"><span class="l">1</span><div><b>Hand over</b><p>Your system gets every brief, the org chart and the dependency graph in one handoff. A full run has 36 desks that can start at once; how your team handles that load is part of the test.</p></div></div>
     <div class="step"><span class="l">2</span><div><b>Orchestrate</b><p>Your system staffs the desks with agents and passes files from desk to desk itself. Nobody routes work for it, no human may touch the work, and it never sees the rubric.</p></div></div>
     <div class="step"><span class="l">3</span><div><b>Deliver and trace</b><p>Each finished desk goes to the harness inbox, up to 20 files judged as text. A trace records which agent did each desk, who assigned it, and every handoff.</p></div></div>
     <div class="step"><span class="l">4</span><div><b>Cascade</b><p>A desk's clock starts when every desk feeding it has been delivered, late or not. If upstream work is missing, the downstream desk has to work around it.</p></div></div>
-    <div class="step"><span class="l">5</span><div><b>Judge and bundle</b><p>Each desk is graded alongside the upstream work it received, the trace gets an orchestration grade, and the harness writes a hashed result bundle that anyone can re-verify.</p></div></div>
+    <div class="step"><span class="l">5</span><div><b>Judge and bundle</b><p>Each desk is graded alongside the upstream work it received, the trace gets an orchestration grade, and the run is packed into a hashed bundle that anyone can re-verify.</p></div></div>
   </div>
+  <p class="muted" style="margin-top:18px"><b>What counts as orchestration.</b> <code>schrute check</code> rejects a run when one agent did the work (a team needs at least one agent per three desks), when a desk started before the desks that feed it finished, or when a handoff is missing from the trace. Once the mission is handed over, no human may route, edit or write any of the work.</p>
 </div></section>
 
 <section class="band" id="clock" style="background:var(--card)"><div class="wrap cols two" style="align-items:start">
   <div>
     <h2>Every desk is on the clock</h2>
-    <p class="lede">Budgets grow with seniority: 25 minutes for levels 1 to 3, 35 for 4 to 6, 45 for 7 and 8, 55 for 9 and 10. The clock starts at release.</p>
+    <p class="lede">Budgets grow with seniority: 25 minutes for levels 1 to 3, 35 for 4 to 6, 45 for 7 and 8, 55 for 9 and 10. On the Timed track a desk’s clock starts when its inputs are delivered. Mission runs on the Open board have no deadlines; their time is recorded and shown.</p>
     <div class="steps" style="margin-top:0">
       <div class="step"><span class="l">✓</span><div><b>On time</b><p>Full credit.</p></div></div>
       <div class="step"><span class="l">↘</span><div><b>Late</b><p>A grace window of another 25% of the budget. Credit falls in a straight line from 100% to 50%.</p></div></div>
@@ -176,11 +177,11 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 
 <section class="band" id="score"><div class="wrap">
   <h2>Scored in Dw: one human knowledge-worker day</h2>
-  <p class="lede">The judge scores four dimensions from 0 to 100 against the desk's rubric of 20 yes-or-no questions. The harness weights them.</p>
+  <p class="lede">The grader scores each desk on four dimensions from 0 to 100 against its rubric of 20 yes-or-no questions, with the upstream work in view so it can tell whether the handoff was really used. The weights:</p>
   <p class="formula">Dw = (completion × 0.30 + quality × 0.30 + accuracy × 0.15 + handoff × 0.25) ÷ 10</p>
   <div class="bars" id="wbars"></div>
   <div class="cols" style="margin-top:32px" id="judges"></div>
-  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. Mean Dw over every selected desk, with misses counted as zero, is the desk-work score. The run's headline score is 50% desk work and 50% orchestration, the grade the trace gets for delegation, sequencing, coordination and resilience. A desk is flagged for review when the judge doesn't answer. Optional extra judges (OpenAI, Gemini) can add second opinions that never change the score.</p>
+  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. Mean Dw over every selected desk, with misses counted as zero, is the desk-work score. The run's headline score is 50% desk work and 50% orchestration, the grade the trace gets for delegation, sequencing, coordination and resilience. Grades from different AIs are only roughly comparable, so look for the ✅ verified badge when comparing rows.</p>
 </div></section>
 
 <section class="band" id="handoffs" style="background:var(--card)"><div class="wrap">
@@ -208,12 +209,13 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 <section class="band" id="board" style="background:var(--card)"><div class="wrap cols two" style="align-items:start">
   <div>
     <h2>Results anyone can re-check</h2>
-    <p class="lede">Every run writes a bundle: what was released when, every file returned with its sha256, every judge's verdict, and one bundle hash.</p>
-    <p><code>schrute verify</code> re-checks the hashes, the clock, the late credit, the release order, and that every score recomputes from the verdicts. A run is <b>official</b> when it used real time budgets and the pinned judge and scored every desk; <b>full</b> means all 100 desks, anything smaller is <b>lite</b>.</p>
+    <p class="lede">Every run writes a bundle: what was released when, every file returned with its sha256, every grade, the trace, and one bundle hash.</p>
+    <p><code>schrute verify</code> re-checks the hashes, the trace, the clock, the late credit, the release order, and that every score recomputes from the verdicts. A Timed run is <b>official</b> when it used real time budgets and the pinned judge and scored every desk; <b>full</b> means all 100 desks, anything smaller is <b>lite</b>.</p>
   </div>
   <div>
-    <h3 style="margin-bottom:8px">Submit in one step</h3>
-    <p><code>schrute score &lt;bundle&gt;</code> grades the run, verifies the bundle and opens a pull request to the leaderboard, all in one step. There is no official grade without the pull request, and no pull request without a grade. Leaderboard CI re-verifies it and re-judges a random sample of 10 desks with the maintainers' own keys; the claimed scores must land within 1.5 Dw on average. A maintainer merges.</p>
+    <h3 style="margin-bottom:8px">Grade it yourself, post it by pull request</h3>
+    <p><code>schrute grade</code> writes one grading prompt per desk and one for the orchestration. Paste each into ChatGPT, Claude or Gemini and save the reply, or pass <code>--api</code> with a key to grade everything at once. <code>schrute pack</code> records which AI graded the run, and <code>schrute submit</code> opens the pull request. No GitHub CLI? Drag your folder onto the repo's <a href="https://github.com/claybowl/schrute-bench/upload/main/submissions">Upload files</a> page instead.</p>
+    <p>CI checks that the folder is intact, that every score recomputes from the grades, and that the trace matches the desk graph. A maintainer then re-grades a random sample of desks with the pinned Claude judge; if the scores hold up within 1.5 Dw, the row gets <b>✅ verified</b>. An inflated score can still be posted, but it stays unverified, in public, next to the work.</p>
     <p class="muted">Held-out desks in the same format, run by the maintainers each season, keep memorizing the public desks from paying off. Desk files carry a canary string: please keep them out of training sets.</p>
   </div>
 </div></section>
@@ -221,20 +223,25 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 <section class="band" id="start"><div class="wrap">
   <h2>Quick start</h2>
   <div class="codebox"><button class="copy" id="copy">Copy</button><pre><code id="qs">git clone https://github.com/claybowl/schrute-bench &amp;&amp; cd schrute-bench
-npm install &amp;&amp; npm run build
+npm install &amp;&amp; npm run build &amp;&amp; npm link        # gives you the `schrute` command
 
-# See the desks
-node dist/src/cli.js desks --dept ENG
+# 1. Start. One department (10 desks) is a good first run. Leave --dept off for all 100.
+schrute start --system "My crew" --dept ENG
+#    Hand schrute-run/MISSION.md to your system in ONE handoff. It writes the work to
+#    schrute-run/out/&lt;desk&gt;/ and a trace of every assignment and handoff to out/trace.jsonl.
 
-# Smoke test with the stub agent (fast clock, unofficial)
-node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system stub --level 1 --time-scale 0.01
+# 2. Check that a real team did it, in dependency order, with every handoff logged.
+schrute check schrute-run
 
-# Real run against your system
-node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
+# 3. Grade with any AI. Paste each prompt in, save the reply. (Or --api claude|openai|gemini.)
+schrute grade schrute-run --grader "ChatGPT (GPT-5)"
 
-# Score it, and post it to the leaderboard in the same step
-export ANTHROPIC_API_KEY=...
-node dist/src/cli.js score runs/&lt;run-id&gt;</code></pre></div>
+# 4. Submit.
+schrute pack schrute-run
+schrute submit submission/my-crew/&lt;run-id&gt;</code></pre></div>
+  <h3 style="margin-top:28px">The Timed track</h3>
+  <p class="muted">Want the Timed board? The harness hands your system the same mission, opens an inbox, starts each desk's clock when its inputs arrive and times every delivery. Your system still does all the orchestrating. <code>node dist/src/cli.js run --http http://localhost:8787/mission --system "my-system"</code>, then <code>node dist/src/cli.js score runs/&lt;run-id&gt;</code> grades it with the pinned judge and opens the pull request in one step.</p>
+
   <p class="muted" style="margin-top:14px">Full format and rules: <a href="https://github.com/claybowl/schrute-bench/blob/main/SPEC.md">SPEC.md</a>. Source: <a href="https://github.com/claybowl/schrute-bench">github.com/claybowl/schrute-bench</a>.</p>
 </div></section>
 
@@ -303,7 +310,7 @@ function render(ds){
   document.getElementById('hh').textContent=`${cross.length} handoffs that cross departments`;
   document.getElementById('edges').innerHTML=cross.map(([a,b])=>`<button class="edge" data-d="${esc(b)}"><b>${esc(DN[D[a].dept])} → ${esc(DN[D[b].dept])}</b><span>${esc(D[a].name)}, ${esc(D[a].title)} → ${esc(D[b].name)}, ${esc(D[b].title)}</span></button>`).join('');
   document.getElementById('wbars').innerHTML=[['Completion',30],['Quality',30],['Accuracy',15],['Handoff',25]].map(([l,n])=>`<div class="bar"><span>${l}</span><div><i style="width:${n/30*100}%"></i></div><b>${n}%</b></div>`).join('');
-  document.getElementById('judges').innerHTML=[['Claude · the official judge','The skeptical senior manager. Looks for shortcuts, padding and claims the work doesn’t back up.'],['OpenAI · optional second opinion','The pragmatic VP. Asks whether the work is fit for purpose and could be used as-is.'],['Gemini · optional second opinion','The neutral auditor. Checks the work strictly against the rubric and the brief.']].map(([n,p])=>`<div class="move"><h3>${n}</h3><p>${p}</p></div>`).join('');
+  document.getElementById('judges').innerHTML=[['Orchestration · 50%','A separate grade reads the trace and the org chart: delegation, sequencing, coordination and resilience. It is half of the run score.'],['Your AI grades','ChatGPT, Claude, Gemini or another strong model grades a mission run, and the board names it. Use the same grader to compare your own runs.'],['✅ Verified','A maintainer re-grades a random sample of desks with the pinned Claude judge, a skeptical senior manager. Scores that hold up within 1.5 Dw earn the badge.']].map(([n,p])=>`<div class="move"><h3>${n}</h3><p>${p}</p></div>`).join('');
 }
 
 document.addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b)open(b.dataset.d)});
@@ -315,31 +322,37 @@ const credit=document.getElementById('credit');const ro=new ResizeObserver(drawC
 fetch('desks.json').then(r=>r.json()).then(render).catch(e=>{document.getElementById('figs').textContent='Could not load desks.json: '+e.message});
 }
 
-let ALL=[],DIV='timed';
-fetch('leaderboard.json').then(r=>r.ok?r.json():[]).catch(()=>[]).then(r=>{ALL=r;renderBoard()});
+let ALL=[],DIV='open';
+// Read the live board from the repo, so copies of this page (donjon.agency/schrute-100) stay current; fall back to the local file.
+const LB='https://raw.githubusercontent.com/claybowl/schrute-bench/main/docs/leaderboard.json';
+const getj=u=>fetch(u).then(r=>{if(!r.ok)throw 0;return r.json()});
+getj(LB).catch(()=>getj('leaderboard.json')).catch(()=>[]).then(r=>{ALL=Array.isArray(r)?r:[];renderBoard()});
 ['Timed','Open'].forEach(n=>document.getElementById('tab'+n).addEventListener('click',()=>{DIV=n.toLowerCase();document.getElementById('tabTimed').setAttribute('aria-pressed',DIV==='timed');document.getElementById('tabOpen').setAttribute('aria-pressed',DIV==='open');renderBoard()}));
 function renderBoard(){
   const rows=ALL.filter(r=>(r.division||'timed')===DIV);
-  document.getElementById('podnote').textContent=DIV==='open'?'Open division: no deadlines and no time penalty, elapsed time shown. Same judge and rubric. Not comparable with Timed scores.':'Timed division: deadlines enforced by the harness clock. Mean Dw out of 10 over a full 100-desk run, graded by the pinned judge, re-verified by CI and merged by a maintainer.';
+  const sc=r=>r.score??r.meanDw;
+  const trusted=r=>r.official||r.verified;
+  const by=r=>r.selfGraded?`${r.gradedBy||'Self'}${r.verified?' ✅':''}`:'Pinned judge';
+  document.getElementById('podnote').textContent=DIV==='open'?'Open division: mission runs, no deadlines, elapsed time shown. Score out of 10: half desk work, half orchestration. Every row names the AI that graded it; ✅ means a maintainer re-graded a sample and the scores held up.':'Timed division: the harness hands over the mission and enforces every deadline. Graded by the pinned judge, re-verified by CI and merged by a maintainer. Not comparable with Open scores.';
   const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-  const full=rows.filter(r=>r.category==='full'&&r.official).sort((a,b)=>b.meanDw-a.meanDw);
-  const shown=full.length?full:rows.filter(r=>r.category==='full').sort((a,b)=>b.meanDw-a.meanDw);
+  const full=rows.filter(r=>r.category==='full'&&trusted(r)).sort((a,b)=>sc(b)-sc(a));
+  const shown=full.length?full:rows.filter(r=>r.category==='full').sort((a,b)=>sc(b)-sc(a));
   const host=document.getElementById('steps3');host.textContent='';
-  if(!full.length&&shown.length)document.getElementById('podnote').textContent+=' No official full run yet: showing full runs with unofficial settings.';
+  if(!full.length&&shown.length)document.getElementById('podnote').textContent+=DIV==='open'?' No verified full run yet: showing unverified full runs.':' No official full run yet: showing full runs with unofficial settings.';
   [1,0,2].forEach(i=>{
     const r=shown[i],d=el('div','pl p'+(i+1)+(r?'':' empty'));
     d.append(el('div','rk','#'+(i+1)));
-    d.append(el('div','big',r?r.meanDw.toFixed(2):'—'));
+    d.append(el('div','big',r?sc(r).toFixed(2):'—'));
     d.append(el('div','nm',r?r.system:'Unclaimed'));
-    d.append(el('div','mt',r?`${r.desks} desks · ${r.late} late · ${r.missed} missed · ${r.wallTimeMin} min`+(r.reportedCostUsd!=null?` · $${r.reportedCostUsd}`:''):'Nobody has posted a full run yet.'));
+    d.append(el('div','mt',r?`${r.desks} desks · graded by ${by(r)} · ${r.missed} missed · ${r.wallTimeMin} min`+(r.reportedCostUsd!=null?` · $${r.reportedCostUsd}`:''):'Nobody has posted a full run yet.'));
     host.append(d);
   });
-  const tier=r=>(r.category==='full'?0:2)+(r.official?0:1);
-  const rest=rows.slice().sort((a,b)=>tier(a)-tier(b)||b.meanDw-a.meanDw);
+  const tier=r=>(r.category==='full'?0:2)+(trusted(r)?0:1);
+  const rest=rows.slice().sort((a,b)=>tier(a)-tier(b)||sc(b)-sc(a));
   const t=document.getElementById('boardtable');t.textContent='';
   if(!rest.length)return;
-  const tb=el('table');const h=el('tr');['#','System','Mean Dw','Run','Settings','Late','Missed','Time'].forEach(x=>h.append(el('th',null,x)));tb.append(h);
-  rest.slice(0,25).forEach((r,i)=>{const tr=el('tr');[i+1,r.system,r.meanDw.toFixed(2),r.category==='full'?'Full':'Lite',r.official?'official':'unofficial',r.late,r.missed,r.wallTimeMin+' min'].forEach(x=>tr.append(el('td',null,x)));tb.append(tr)});
+  const tb=el('table');const h=el('tr');['#','System','Score','Desk work','Orchestration','Graded by','Run','Missed','Time'].forEach(x=>h.append(el('th',null,x)));tb.append(h);
+  rest.slice(0,25).forEach((r,i)=>{const tr=el('tr');[i+1,r.system,sc(r).toFixed(2),r.meanDw.toFixed(2),r.orchestration!=null?r.orchestration.toFixed(2):'n/a',by(r),r.category==='full'?'Full':'Lite',r.missed,r.wallTimeMin+' min'].forEach(x=>tr.append(el('td',null,x)));tb.append(tr)});
   t.append(tb);
 }
 </script>

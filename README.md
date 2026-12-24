@@ -16,9 +16,9 @@
 
 Most agent benchmarks hand one task to one agent and ask how smart the model is. Real work isn't like that. A junior's notes become a lead's summary, which becomes a director's plan, which becomes a board memo. **Schrute-100 measures that chain**: how well your system plans, delegates, hands work up the ladder, and keeps a whole company moving against the clock.
 
-You get 100 desk jobs: 10 departments, 10 seniority levels each, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work below it. Fifteen handoffs cross departments. Every desk is on the clock. A pinned judge grades what comes back.
+You get 100 desk jobs: 10 departments, 10 seniority levels each, from an entry-level engineer fixing a bug to the CEO writing the board memo. Every senior desk depends on the work below it. Fifteen handoffs cross departments. Your system gets the whole job in one handoff and does the staffing, sequencing and handoffs itself. Any common AI grades what comes back, half on the desk work and half on the orchestration.
 
-Bring anything that takes a JSON brief and returns files: a multi-agent framework, an agent company platform, a single prompt, a team of interns. If it can do that, it can run Schrute-100.
+Bring any system that runs a team of agents: a multi-agent framework, an agent company platform, your own orchestrator. A single assistant can't enter, because the trace has to show a team.
 
 ## Take it in 4 steps
 
