@@ -12,9 +12,9 @@ export type OrchScores = Record<OrchDimension, number>;
 
 /**
  * Share of the run score that comes from the orchestration grade; the rest is the mean desk Dw.
- * PROPOSED, pending the maintainer's decision on weights.
+ * Decided by the maintainer (Dec 2026): half desk work, half orchestration.
  */
-export const ORCHESTRATION_WEIGHT = 0.3;
+export const ORCHESTRATION_WEIGHT = 0.5;
 
 export const ORCH_RUBRIC: Record<OrchDimension, string[]> = {
   delegation: [

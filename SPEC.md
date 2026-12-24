@@ -68,12 +68,12 @@ One JSON object per line: `ts` (ISO time), `type`, `agent`, and per type `desk`,
 The judge and its persona are pinned in `judges/v<n>.json`. v2 (current): one official judge, Claude (skeptical senior manager). v1 used a median of Claude, OpenAI (pragmatic VP) and Gemini (neutral auditor) and is no longer official. v2 also lists those two as optional **extra judges**: with `--extra-judges` their verdicts are stored as `extraVerdicts` beside each desk, and never change its score. The judge receives the brief, deliverable list, rubric, up to 200,000 characters of the submitted files and up to 100,000 characters of the upstream work the desk received (prompt template v2, so handoff can be scored against what was actually handed over), and returns `completion`, `quality`, `accuracy`, `handoff` (0–100) and notes.
 
 - Combined score per dimension: the median of the pinned judges' scores (with one judge, that judge's scores; v1 used the median of three).
-- `rawDw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) / 10`, two decimals.
+- `rawDw = (completion × 0.30 + quality × 0.30 + accuracy × 0.15 + handoff × 0.25) / 10`, two decimals.
 - `Dw = rawDw × credit`, two decimals.
 - A desk is flagged when a pinned judge did not answer, or (with several pinned judges) two differ by more than 25 points on a dimension. A run where any delivered desk lacks a pinned judge's verdict is not official.
 - Desk-work score: mean Dw over every selected desk. Unscored desks count as zero.
 - **Orchestration grade**: one per mission run, from the org graph and the trace: `delegation`, `sequencing`, `coordination`, `resilience` (0–100); `orchestration = mean / 10`, two decimals. Stored in `orchestration.json` with its grader. Timed runs use the pinned judge; a run is official only if it did.
-- **Run score** = `0.7 × desk-work + 0.3 × orchestration`, two decimals (weight proposed, pending maintainer sign-off).
+- **Run score** = `0.5 × desk-work + 0.5 × orchestration`, two decimals.
 - **Self-graded** runs (mission mode): `judgeConfigVersion: "self"`, one grader named in free text, the same prompts pasted into any AI. They verify, are never official, and show the grader on the board. A maintainer re-grade of a sample with the pinned judge (`schrute rejudge --write`, stored as `verification.json` outside the bundle hash) marks them verified.
 
 ## 6. Bundles and verification

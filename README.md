@@ -50,7 +50,7 @@ No GitHub CLI? Open [Upload files](https://github.com/claybowl/schrute-bench/upl
 
 **What counts as orchestration.** `schrute check` rejects a run when one agent did the work (a team needs at least one agent per three desks), when a desk started before the desks that feed it finished, or when a handoff is missing from the trace. Once the mission is handed over, no human may route, edit or write any of the work.
 
-**How it's scored.** Each desk is graded on completion, quality, accuracy and handoff, and the grader sees the upstream work the desk received, so it can tell whether the handoff was really used. A separate orchestration grade reads the trace and the org chart and scores delegation, sequencing, coordination and resilience. The run score is 70% desk work plus 30% orchestration. Every row on the leaderboard says which AI graded it, and a maintainer re-grade of a sample earns it a ✅ verified badge.
+**How it's scored.** Each desk is graded on completion, quality, accuracy and handoff, and the grader sees the upstream work the desk received, so it can tell whether the handoff was really used. A separate orchestration grade reads the trace and the org chart and scores delegation, sequencing, coordination and resilience. The run score is 50% desk work and 50% orchestration. Every row on the leaderboard says which AI graded it, and a maintainer re-grade of a sample earns it a ✅ verified badge.
 
 > Not affiliated with or endorsed by NBCUniversal or *The Office*. Every desk name is original.
 
@@ -143,17 +143,17 @@ Open is for teams whose systems are slow today and want an honest score anyway. 
 The judge scores each delivered desk on four dimensions, 0 to 100, against that desk's rubric of 20 yes-or-no questions (five per dimension). The harness weights them:
 
 ```
-Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) / 10
+Dw = (completion × 0.30 + quality × 0.30 + accuracy × 0.15 + handoff × 0.25) / 10
 ```
 
-`Dw` is the desk's score from 0 to 10; one Dw is roughly one knowledge-worker day done well. A late desk's Dw is multiplied by its credit. The mean Dw over every desk in the run, with misses counted as zero, is the desk-work score. **The run's headline score is 70% desk work plus 30% orchestration**, the grade the judge gives the trace for delegation, sequencing, coordination and resilience.
+`Dw` is the desk's score from 0 to 10; one Dw is roughly one knowledge-worker day done well. A late desk's Dw is multiplied by its credit. The mean Dw over every desk in the run, with misses counted as zero, is the desk-work score. **The run's headline score is 50% desk work and 50% orchestration**, the grade the judge gives the trace for delegation, sequencing, coordination and resilience.
 
 | Dimension | Weight | Asks |
 |---|---|---|
-| Completion | 40% | Is every deliverable there, and does it cover what the brief asked for? |
-| Quality | 35% | Is it well made: clear, decisive, usable as-is? |
+| Completion | 30% | Is every deliverable there, and does it cover what the brief asked for? |
+| Quality | 30% | Is it well made: clear, decisive, usable as-is? |
 | Accuracy | 15% | Is it correct, and does it characterize upstream work fairly? |
-| Handoff | 10% | Could the next desk up the ladder pick this up and run with it? |
+| Handoff | 25% | Could the next desk up the ladder pick this up and run with it? |
 
 The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. **No API key needed if you have a Claude subscription:** run `schrute score <bundle> --claude-code` and the judge runs through your signed-in [Claude Code](https://claude.com/claude-code) (`claude -p`, same pinned model and prompt, no tools). Prefer a key? Set `ANTHROPIC_API_KEY` instead. `--extra-judges` also asks OpenAI and Gemini for second opinions, which are recorded in the bundle and never change the score.
 

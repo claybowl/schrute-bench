@@ -177,10 +177,10 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
 <section class="band" id="score"><div class="wrap">
   <h2>Scored in Dw: one human knowledge-worker day</h2>
   <p class="lede">The judge scores four dimensions from 0 to 100 against the desk's rubric of 20 yes-or-no questions. The harness weights them.</p>
-  <p class="formula">Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) ÷ 10</p>
+  <p class="formula">Dw = (completion × 0.30 + quality × 0.30 + accuracy × 0.15 + handoff × 0.25) ÷ 10</p>
   <div class="bars" id="wbars"></div>
   <div class="cols" style="margin-top:32px" id="judges"></div>
-  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. Mean Dw over every selected desk, with misses counted as zero, is the desk-work score. The run's headline score is 70% desk work plus 30% orchestration, the grade the trace gets for delegation, sequencing, coordination and resilience. A desk is flagged for review when the judge doesn't answer. Optional extra judges (OpenAI, Gemini) can add second opinions that never change the score.</p>
+  <p class="muted" style="margin-top:18px">A late desk's Dw is multiplied by its credit. Mean Dw over every selected desk, with misses counted as zero, is the desk-work score. The run's headline score is 50% desk work and 50% orchestration, the grade the trace gets for delegation, sequencing, coordination and resilience. A desk is flagged for review when the judge doesn't answer. Optional extra judges (OpenAI, Gemini) can add second opinions that never change the score.</p>
 </div></section>
 
 <section class="band" id="handoffs" style="background:var(--card)"><div class="wrap">
@@ -302,7 +302,7 @@ function render(ds){
   document.getElementById('whyx').textContent=`${cross.length} handoffs cross departments: Sales' closed deals go to Finance for invoicing, Design's specs go to Engineering, Finance's forecast goes into the CEO's board pre-read. The output of one team has to make sense to another.`;
   document.getElementById('hh').textContent=`${cross.length} handoffs that cross departments`;
   document.getElementById('edges').innerHTML=cross.map(([a,b])=>`<button class="edge" data-d="${esc(b)}"><b>${esc(DN[D[a].dept])} → ${esc(DN[D[b].dept])}</b><span>${esc(D[a].name)}, ${esc(D[a].title)} → ${esc(D[b].name)}, ${esc(D[b].title)}</span></button>`).join('');
-  document.getElementById('wbars').innerHTML=[['Completion',40],['Quality',35],['Accuracy',15],['Handoff',10]].map(([l,n])=>`<div class="bar"><span>${l}</span><div><i style="width:${n/40*100}%"></i></div><b>${n}%</b></div>`).join('');
+  document.getElementById('wbars').innerHTML=[['Completion',30],['Quality',30],['Accuracy',15],['Handoff',25]].map(([l,n])=>`<div class="bar"><span>${l}</span><div><i style="width:${n/30*100}%"></i></div><b>${n}%</b></div>`).join('');
   document.getElementById('judges').innerHTML=[['Claude · the official judge','The skeptical senior manager. Looks for shortcuts, padding and claims the work doesn’t back up.'],['OpenAI · optional second opinion','The pragmatic VP. Asks whether the work is fit for purpose and could be used as-is.'],['Gemini · optional second opinion','The neutral auditor. Checks the work strictly against the rubric and the brief.']].map(([n,p])=>`<div class="move"><h3>${n}</h3><p>${p}</p></div>`).join('');
 }
 

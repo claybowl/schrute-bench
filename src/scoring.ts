@@ -16,7 +16,7 @@ export function lateCredit(finishedMs: number, deadlineMs: number, graceEndsMs: 
 /** Desks with work on record that the judges score. */
 export const isDelivered = (status: string) => status === "submitted" || status === "late";
 
-export const WEIGHTS: Scores = { completion: 0.4, quality: 0.35, accuracy: 0.15, handoff: 0.1 };
+export const WEIGHTS: Scores = { completion: 0.3, quality: 0.3, accuracy: 0.15, handoff: 0.25 };
 
 /** Dw: weighted 0-100 rubric scores folded to 0-10, two decimals. */
 export function dw(scores: Scores): number {

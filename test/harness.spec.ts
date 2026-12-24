@@ -35,7 +35,7 @@ describe("desks", () => {
 describe("scoring", () => {
   it("folds weighted rubric scores into Dw", () => {
     expect(dw({ completion: 100, quality: 100, accuracy: 100, handoff: 100 })).toBe(10);
-    expect(dw({ completion: 80, quality: 70, accuracy: 60, handoff: 50 })).toBe(7.05);
+    expect(dw({ completion: 80, quality: 70, accuracy: 60, handoff: 50 })).toBe(6.65);
   });
   it("parses judge JSON with surrounding text", () => {
     expect(parseScores('ok {"completion":90,"quality":80,"accuracy":70,"handoff":60,"notes":"n"}').scores.handoff).toBe(60);
