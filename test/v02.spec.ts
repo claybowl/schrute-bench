@@ -2,17 +2,17 @@ import { describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, cp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Adapter } from "../src/adapters/types.js";
+import type { MissionSystem } from "../src/mission-runner.js";
+import { fakeSystem, judgeText, missionBundle } from "./fake-system.js";
 import { buildBoard, boardMarkdown } from "../src/board.js";
 import { writeRunBundle } from "../src/bundle.js";
 import { loadDesks, selectDesks } from "../src/desks.js";
 import { judgeBundle } from "../src/judge-run.js";
 import { loadJudgeConfig } from "../src/judges.js";
 import { rejudgeSample } from "../src/rejudge.js";
-import { runBenchmark } from "../src/runner.js";
 import { lateCredit } from "../src/scoring.js";
 import { submitBundle } from "../src/submit.js";
-import type { DeskPacket, RunRecord } from "../src/types.js";
+import type { RunRecord } from "../src/types.js";
 import { verifyBundle } from "../src/verify.js";
 import { BENCHMARK, BENCHMARK_VERSION, HARNESS_VERSION } from "../src/version.js";
 
@@ -22,34 +22,16 @@ const SCALE = 0.0005; // 25 min budget = 750 ms, grace ends at 937.5 ms
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function adapter(delayFor: (p: DeskPacket) => number | null): Adapter {
-  return {
-    kind: "command",
-    target: "fake",
-    async run(p, signal) {
-      const delay = delayFor(p);
-      if (delay == null) return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
-      await sleep(delay);
-      return { files: [{ filename: "out.md", content: Buffer.from(`work of ${p.desk.id}`) }], meta: { costUsd: 0.5 } };
-    },
-  };
-}
+const adapter = (delayFor: (deskId: string) => number | null) => fakeSystem(delayFor);
 
-async function bundleFrom(adp: Adapter, timeScale: number, system = "test-system") {
-  const out = await runBenchmark(eng, adp, { timeScale });
-  const run: RunRecord = {
-    benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION, runId: out.runId, system,
-    adapter: { kind: "command", target: "fake" }, selection: { mode: "desks", value: null, deskIds: eng.map((d) => d.id) },
-    timeScale, startedAt: out.startedAt, endedAt: out.endedAt, desks: out.records,
-  };
-  const dir = await mkdtemp(join(tmpdir(), "schrute-v02-"));
-  await writeRunBundle(dir, run, out.files);
+async function bundleFrom(sys: MissionSystem, timeScale: number, system = "test-system") {
+  const { dir, run } = await missionBundle(eng, sys, { timeScale, system });
   return { dir, run };
 }
 
 const judgeFetch = (score: number) =>
   (async (url: string) => {
-    const text = JSON.stringify({ completion: score, quality: score, accuracy: score, handoff: score, notes: "n" });
+    const text = judgeText(score);
     const body = url.includes("anthropic") ? { content: [{ type: "text", text }] } : url.includes("openai") ? { choices: [{ message: { content: text } }] } : { candidates: [{ content: { parts: [{ text }] } }] };
     return new Response(JSON.stringify(body), { status: 200 });
   }) as unknown as typeof fetch;
@@ -65,7 +47,7 @@ describe("late window", () => {
 
   it("accepts late work at reduced credit, times out after grace, and the score carries the credit", async () => {
     const { dir, run } = await bundleFrom(
-      adapter((p) => (p.desk.id === "ENG-L01-Marcus" ? 840 : p.desk.id === "ENG-L02-Priya" ? null : 0)),
+      adapter((id) => (id === "ENG-L01-Marcus" ? 840 : id === "ENG-L02-Priya" ? null : 0)),
       SCALE,
     );
     const marcus = run.desks.find((d) => d.deskId === "ENG-L01-Marcus")!;
@@ -164,16 +146,8 @@ describe("submit and board", () => {
 describe("open division", () => {
   it("never times out, gives full credit, verifies as open", async () => {
     // 5 desks at 25-min budgets would time out at SCALE: here the clock is off, so a slow desk still counts.
-    const adp = adapter(() => 1200);
-    const out = await runBenchmark(eng, adp, { timeScale: 1, untimed: true });
+    const { dir, out } = await missionBundle(eng, adapter(() => 1200), { timeScale: 1, untimed: true });
     expect(out.records.every((r) => r.status === "submitted" && r.credit === 1)).toBe(true);
-    const run: RunRecord = {
-      benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION, runId: out.runId, system: "open-sys",
-      adapter: { kind: "command", target: "fake" }, selection: { mode: "desks", value: null, deskIds: eng.map((d) => d.id) },
-      timeScale: 1, division: "open", startedAt: out.startedAt, endedAt: out.endedAt, desks: out.records,
-    };
-    const dir = await mkdtemp(join(tmpdir(), "open-"));
-    await writeRunBundle(dir, run, out.files);
     const report = await verifyBundle(dir);
     expect(report.problems).toEqual([]);
     expect(report.division).toBe("open");
@@ -185,16 +159,9 @@ describe("claude-code judge backend", () => {
   it("judges through the CLI with no API key and still verifies", async () => {
     const { writeFile, chmod } = await import("node:fs/promises");
     const bin = join(await mkdtemp(join(tmpdir(), "fakeclaude-")), "claude");
-    await writeFile(bin, `#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on("end",()=>console.log(JSON.stringify({is_error:false,result:JSON.stringify({completion:80,quality:70,accuracy:60,handoff:50,notes:"ok"}),total_cost_usd:0})));\n`);
+    await writeFile(bin, `#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on("end",()=>console.log(JSON.stringify({is_error:false,result:JSON.stringify({completion:80,quality:70,accuracy:60,handoff:50,delegation:70,sequencing:70,coordination:70,resilience:70,notes:"ok"}),total_cost_usd:0})));\n`);
     await chmod(bin, 0o755);
-    const out = await runBenchmark(eng, adapter(() => 5), { timeScale: 1, untimed: true });
-    const run: RunRecord = {
-      benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION, runId: out.runId, system: "cli-judged",
-      adapter: { kind: "command", target: "fake" }, selection: { mode: "desks", value: null, deskIds: eng.map((d) => d.id) },
-      timeScale: 1, division: "open", startedAt: out.startedAt, endedAt: out.endedAt, desks: out.records,
-    };
-    const dir = await mkdtemp(join(tmpdir(), "cc-"));
-    await writeRunBundle(dir, run, out.files);
+    const { dir } = await missionBundle(eng, adapter(() => 5), { timeScale: 1, untimed: true, system: "cli-judged" });
     await expect(judgeBundle(dir, { config: loadJudgeConfig(), env: {} })).rejects.toThrow(/--claude-code/);
     const { summary } = await judgeBundle(dir, { config: loadJudgeConfig(), env: {}, claudeCode: true, claudeBin: bin });
     expect(summary.unscored).toBe(0);

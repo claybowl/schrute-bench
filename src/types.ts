@@ -34,27 +34,6 @@ export interface DeskMeta {
   notes?: string;
 }
 
-/** What the harness sends to the system under test for one desk. */
-export interface DeskPacket {
-  benchmark: string;
-  benchmarkVersion: string;
-  runId: string;
-  desk: Pick<Desk, "id" | "dept" | "level" | "title" | "name" | "brief" | "deliverables" | "timeBudgetMin">;
-  upstream: {
-    deskId: string;
-    name: string;
-    title: string;
-    status: DeskStatus;
-    files: { filename: string; content: string; encoding: "utf8" | "base64" }[];
-  }[];
-  releasedAt: string;
-  /** Full credit until here. */
-  deadline: string;
-  /** Late work is accepted until here at reduced credit; after it the harness stops waiting. */
-  graceEndsAt: string;
-  rules: string;
-}
-
 /**
  * submitted: files returned before the deadline. Full credit.
  * late:      files returned in the grace window. Credit falls linearly from 100% to 50%.
@@ -85,9 +64,11 @@ export interface RunRecord {
   harnessVersion: string;
   runId: string;
   system: string;
-  adapter: { kind: "command" | "http" | "doer-plugin" | "mission"; target: string };
+  adapter: { kind: "command" | "http" | "doer-plugin" | "manual"; target: string };
   selection: { mode: "full" | "dept" | "level" | "desks"; value: string | null; deskIds: string[] };
   timeScale: number;
+  /** The system got the whole job in one handoff and reported an orchestration trace (trace.jsonl in the bundle). */
+  mission?: boolean;
   /** "timed" (default, absent in older bundles): deadlines enforced. "open": no deadlines, nothing is penalised, elapsed time is only recorded. */
   division?: "timed" | "open";
   startedAt: string;

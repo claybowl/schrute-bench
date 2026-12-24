@@ -21,13 +21,14 @@ import { buildJudgePrompt, parseScores, promptSha256, SELF_GRADED, type Upstream
 import { orchestrationPrompt, orchScore, parseOrchScores, type OrchestrationRecord } from "./orchestration.js";
 import { GRACE_FRACTION, scoreDesk, summarize, zeroDesk } from "./scoring.js";
 import { slugify } from "./submit.js";
-import { checkTrace, minAgents, parseTrace, type TraceReport } from "./trace.js";
+import { checkTrace, parseTrace, type TraceReport } from "./trace.js";
+import { missionJson, missionMarkdown, TRACE_FILE } from "./mission.js";
 import type { Desk, DeskJudging, DeskRecord, JudgingRecord, RunRecord, SubmittedFile } from "./types.js";
 import { BENCHMARK, BENCHMARK_VERSION, HARNESS_VERSION } from "./version.js";
 
 export { SELF_GRADED };
 export const KIT_FORMAT = "schrute-mission/1";
-export const TRACE_FILE = "trace.jsonl";
+export { TRACE_FILE };
 export const ORCHESTRATION_FILE = "orchestration.json";
 
 export interface KitState {
@@ -84,77 +85,6 @@ export async function readWork(dir: string, deskId: string): Promise<SubmittedFi
   );
 }
 
-export const MISSION_RULES = (deskCount: number) => [
-  "This mission tests your system's ability to orchestrate: to plan, delegate, sequence and hand off work across a team of agents. Run it as a company, not as one assistant.",
-  `Staff it as a team. Each desk is one employee: give it to an agent in that role. At least ${minAgents(deskCount)} distinct agents must do the ${deskCount} desks, and managers should direct the desks that report to them.`,
-  "Respect the org chart. A desk may start only after every desk listed under \"Gets work from\" has finished, and it must receive and use their files. If an upstream desk delivers nothing, the downstream desk works around the gap and says so.",
-  "Your system does all the routing. Once this mission is handed over, no human may assign, route, edit or write any of the work.",
-  "Write each deliverable as a text file with the exact filename to out/<DESK-ID>/<filename>. For spreadsheet, slide or document deliverables (.xlsx, .pptx, .docx, .pdf), write a text equivalent (Markdown or CSV) under the same filename.",
-  `Keep a trace of how the team ran, one JSON object per line, in out/${TRACE_FILE}. Log it as the work happens, with real timestamps. Required events: "assign" (which agent got each desk, and from whom), "start" and "finish" for each desk, and "handoff" each time a desk's files reach a desk it feeds. Optional: "review" (an agent checked or sent back work) and "message" (agents coordinating).`,
-];
-
-const TRACE_EXAMPLE = [
-  '{"ts":"2026-12-24T10:00:00Z","type":"assign","desk":"ENG-L05-Amara","agent":"tech-lead","from":"eng-manager"}',
-  '{"ts":"2026-12-24T10:00:02Z","type":"handoff","fromDesk":"ENG-L01-Marcus","desk":"ENG-L05-Amara","agent":"tech-lead"}',
-  '{"ts":"2026-12-24T10:00:03Z","type":"start","desk":"ENG-L05-Amara","agent":"tech-lead"}',
-  '{"ts":"2026-12-24T10:09:40Z","type":"review","desk":"ENG-L01-Marcus","agent":"tech-lead","note":"asked for a regression test"}',
-  '{"ts":"2026-12-24T10:21:15Z","type":"finish","desk":"ENG-L05-Amara","agent":"tech-lead"}',
-  '{"ts":"2026-12-24T10:21:20Z","type":"message","agent":"eng-manager","to":"cfo","note":"sharing the cycle plan for the budget review"}',
-].join("\n");
-
-export function missionMarkdown(kit: KitState, desks: Desk[]): string {
-  const selected = new Set(desks.map((d) => d.id));
-  const ups = (d: Desk) => upstreamInSet(d, selected);
-  const downs = (d: Desk) => desks.filter((x) => ups(x).includes(d.id)).map((x) => x.id);
-  return [
-    `# Schrute-100 mission ${kit.runId}: ${desks.length} desks`,
-    "",
-    "Give this whole file to your orchestration system in one go. Everything it needs is here.",
-    "",
-    "## Rules",
-    ...MISSION_RULES(desks.length).map((r, i) => `${i + 1}. ${r}`),
-    "",
-    "Trace format (one JSON object per line):",
-    "",
-    "```",
-    TRACE_EXAMPLE,
-    "```",
-    "",
-    "## Org chart",
-    "",
-    "| Desk | Role | Level | Gets work from | Hands work to |",
-    "|---|---|---|---|---|",
-    ...desks.map((d) => `| ${d.id} | ${d.title} | L${d.level} | ${ups(d).join(", ") || "(starts now)"} | ${downs(d).join(", ") || "(final)"} |`),
-    "",
-    "## Desks",
-    ...desks.flatMap((d) => [
-      "",
-      `### ${d.id}: ${d.name}, ${d.title} (${d.dept}, level ${d.level})`,
-      "",
-      d.brief,
-      "",
-      "Deliverables (write each to `out/" + d.id + "/<filename>`):",
-      ...d.deliverables.map((x) => `- \`${x.filename}\`: ${x.description}`),
-      "",
-      `Gets work from: ${ups(d).join(", ") || "nobody; starts from the brief alone"}.`,
-    ]),
-  ].join("\n");
-}
-
-function missionJson(kit: KitState, desks: Desk[]) {
-  const selected = new Set(desks.map((d) => d.id));
-  return {
-    benchmark: BENCHMARK,
-    benchmarkVersion: BENCHMARK_VERSION,
-    runId: kit.runId,
-    rules: MISSION_RULES(desks.length),
-    output: { deskFiles: "out/<DESK-ID>/<filename>", trace: `out/${TRACE_FILE}` },
-    desks: desks.map((d) => ({
-      id: d.id, dept: d.dept, level: d.level, name: d.name, title: d.title, brief: d.brief, deliverables: d.deliverables, upstream: upstreamInSet(d, selected),
-    })),
-  };
-}
-
 const HOW_TO = (kit: KitState) => `# Your Schrute-100 mission: ${kit.system}
 
 1. **Hand it over.** Give \`MISSION.md\` (or \`mission.json\`) to your orchestration system, in one go. Your system staffs
@@ -185,8 +115,8 @@ export async function startKit(dir: string, system: string, desks: Desk[], sel: 
     startedAt: new Date().toISOString(),
     grader: null,
   };
-  await writeFile(join(dir, "MISSION.md"), missionMarkdown(kit, desks));
-  await writeFile(join(dir, "mission.json"), `${JSON.stringify(missionJson(kit, desks), null, 2)}\n`);
+  await writeFile(join(dir, "MISSION.md"), missionMarkdown(kit.runId, desks, "folder"));
+  await writeFile(join(dir, "mission.json"), `${JSON.stringify(missionJson(kit.runId, desks, "folder"), null, 2)}\n`);
   await writeFile(join(dir, "HOW-TO.md"), HOW_TO(kit));
   await saveKit(dir, kit);
   return kit;
@@ -357,7 +287,7 @@ export async function packKit(dir: string, outRoot: string, grader?: string): Pr
   const full = records.length === byId.size;
   const run: RunRecord = {
     benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION,
-    runId: kit.runId, system: kit.system, adapter: { kind: "mission", target: "MISSION.md" },
+    runId: kit.runId, system: kit.system, adapter: { kind: "manual", target: "MISSION.md" }, mission: true,
     selection: full ? { ...kit.selection, mode: "full", value: null } : kit.selection,
     timeScale: 1, division: "open", startedAt: kit.startedAt, endedAt: check.endedAt ?? kit.startedAt, desks: records,
   };

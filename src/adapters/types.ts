@@ -1,16 +1,4 @@
-import type { DeskMeta, DeskPacket, SubmittedFile } from "../types.js";
-
-export interface AdapterResult {
-  files: SubmittedFile[];
-  meta: DeskMeta | null;
-}
-
-/** Connects the harness to the system under test. One call per desk; must stop when `signal` aborts. */
-export interface Adapter {
-  kind: "command" | "http";
-  target: string;
-  run(packet: DeskPacket, signal: AbortSignal): Promise<AdapterResult>;
-}
+import type { DeskMeta, SubmittedFile } from "../types.js";
 
 export const MAX_FILE_BYTES = 512 * 1024;
 export const MAX_FILES = 20;

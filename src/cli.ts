@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { computeManifest, VERIFICATION_FILE } from "./bundle.js";
 import { checkKit, gradeKit, packKit, readKit, startKit } from "./kit.js";
-import { commandAdapter } from "./adapters/command.js";
-import { httpAdapter } from "./adapters/http.js";
-import type { Adapter } from "./adapters/types.js";
+import { commandSystem, httpSystem } from "./systems.js";
+import { runMission, type MissionSystem } from "./mission-runner.js";
 import { writeRunBundle } from "./bundle.js";
 import { criticalPathMin, loadDesks, selectDesks, type Selection } from "./desks.js";
 import { judgeBundle } from "./judge-run.js";
 import { claudeCodeText, loadJudgeConfig, modelText, type JudgeConfig } from "./judges.js";
-import { runBenchmark } from "./runner.js";
 import type { Summary } from "./scoring.js";
 import type { JudgeProvider, RunRecord } from "./types.js";
 import { verifyBundle, type VerifyReport } from "./verify.js";
@@ -38,7 +36,7 @@ Mission mode: hand your orchestration system the whole job, grade with any AI, s
   schrute submit <bundle-dir> [--leaderboard owner/repo] [--dry-run]
               open the pull request (needs GITHUB_TOKEN or the GitHub CLI); or upload the folder on GitHub
 
-Wire your system to the timed harness:
+Timed: the harness hands your system the mission and owns the clock (the official track):
   schrute desks [--dept ENG] [--level 5]
   schrute run (--command "<shell command>" | --http <url>) --system "<name>"
               [--dept ENG | --level 5 | --desks ID,ID] [--out runs] [--time-scale 1] [--untimed]
@@ -51,6 +49,9 @@ Wire your system to the timed harness:
               [--concurrency 4] [--force] [--judge-model claude=<model>]
   schrute verify <bundle-dir> [--json]
 
+  The system gets the whole mission once (stdin / $SCHRUTE_MISSION_FILE, or a POST to --http) and delivers each
+  desk to the harness inbox ($SCHRUTE_INBOX_URL) as its team finishes it. Each desk's clock starts when every desk
+  feeding it has been delivered.
   --untimed enters the Open division: no deadlines, no penalty for time, elapsed time is recorded.
   Open runs rank on their own board and never on the Timed podium.
 
@@ -220,14 +221,14 @@ async function main(argv: string[]): Promise<number> {
       const desks = selectDesks(loadDesks(), sel);
       const timeScale = values["time-scale"] ? Number(values["time-scale"]) : 1;
       if (!(timeScale > 0)) throw new Error("--time-scale must be a positive number");
-      const adapter: Adapter = values.command ? commandAdapter(values.command) : httpAdapter(values.http!);
-      log(`${BENCHMARK} ${BENCHMARK_VERSION}: ${desks.length} desks against "${values.system}" via ${adapter.kind}; shortest possible run ${Math.round(criticalPathMin(desks) * timeScale)} min`);
+      const system: MissionSystem = values.command ? commandSystem(values.command) : httpSystem(values.http!);
       const untimed = Boolean(values.untimed);
       if (untimed && values["time-scale"]) throw new Error("--untimed and --time-scale cannot be combined");
-      const outcome = await runBenchmark(desks, adapter, { timeScale, untimed, log });
+      log(`${BENCHMARK} ${BENCHMARK_VERSION}: one mission of ${desks.length} desks for "${values.system}"; shortest possible run ${Math.round(criticalPathMin(desks) * timeScale)} min`);
+      const outcome = await runMission(desks, system, { timeScale, untimed, log });
       const record: RunRecord = {
         benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION,
-        runId: outcome.runId, system: values.system, adapter: { kind: adapter.kind, target: adapter.target },
+        runId: outcome.runId, system: values.system, adapter: { kind: system.kind, target: system.target }, mission: true,
         selection: {
           mode: sel.mode,
           value: sel.mode === "dept" ? sel.dept : sel.mode === "level" ? String(sel.level) : sel.mode === "desks" ? sel.ids.join(",") : null,
@@ -236,8 +237,12 @@ async function main(argv: string[]): Promise<number> {
         timeScale, division: untimed ? "open" : "timed", startedAt: outcome.startedAt, endedAt: outcome.endedAt, desks: outcome.records,
       };
       const dir = resolve(values.out ?? "runs", outcome.runId);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "trace.jsonl"), outcome.trace);
       await writeRunBundle(dir, record, outcome.files);
       log(`bundle written to ${dir}`);
+      const check = await verifyBundle(dir);
+      for (const p of check.problems.filter((p) => p.startsWith("trace:"))) console.log(`  ✗ ${p}`);
       console.log(`\nNext: schrute score ${dir}   (grades it and opens your leaderboard pull request)`);
       return 0;
     }

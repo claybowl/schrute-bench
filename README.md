@@ -104,19 +104,19 @@ Her output is the input of `ENG-L06-Yuki`, the manager. If the juniors below her
 ## How a run works
 
 ```
-   release            work              return            cascade             grade
- ┌─────────┐      ┌─────────┐      ┌───────────┐      ┌───────────┐      ┌───────────┐
- │ upstream │ ───▶ │  your   │ ───▶ │   files   │ ───▶ │ unlocks   │ ───▶ │ one judge │
- │  done?   │      │ system  │      │ by the    │      │ downstream│      │ + hashed  │
- │ clock on │      │ does it │      │ deadline  │      │ desks     │      │  bundle   │
- └─────────┘      └─────────┘      └───────────┘      └───────────┘      └───────────┘
+  hand over          your team           deliver            cascade             grade
+ ┌─────────┐      ┌─────────────┐     ┌───────────┐      ┌───────────┐      ┌─────────────┐
+ │ the whole│ ───▶ │ your system │ ──▶ │ each desk │ ───▶ │ opens the │ ───▶ │ desk work + │
+ │ mission, │      │ staffs,     │     │ as it is  │      │ desks it  │      │ orchestra-  │
+ │ once     │      │ routes, runs│     │ finished  │      │ feeds     │      │ tion grade  │
+ └─────────┘      └─────────────┘     └───────────┘      └───────────┘      └─────────────┘
 ```
 
-1. **Release.** The harness releases every desk whose upstream desks have finished, whatever their outcome. The desk's clock starts.
-2. **Desk packet.** Your system receives the brief, the required deliverables, every upstream desk's files, and the deadline. It never sees the rubric.
-3. **Work and return.** Your system returns files: up to 20 per desk, 512 KB each, judged as text. No human may edit the work during a run.
-4. **Cascade.** Finished desks unlock their downstream desks, late or not. A downstream desk is told which upstream work is missing.
-5. **Grade and bundle.** The judge scores each delivered desk, and the harness writes a hashed result bundle that anyone can re-verify.
+1. **Hand over.** Your system gets the whole mission once: every brief, the org chart, the dependency graph. It never sees the rubric.
+2. **Orchestrate.** Your system staffs the desks with agents, decides who does what and in what order, and hands files from desk to desk itself. Nobody routes work for it, and no human may touch the work.
+3. **Deliver.** Each finished desk goes to the harness inbox: up to 20 files, 512 KB each, judged as text. Your system also posts a trace of who did what, when, and every handoff.
+4. **Cascade.** A desk's clock starts when every desk feeding it has been delivered (or ran out of time). If an upstream desk failed, the downstream desk is expected to work around the gap.
+5. **Grade and bundle.** Each desk is graded with the upstream work it received, the trace gets an orchestration grade, and the harness writes a hashed result bundle that anyone can re-verify.
 
 ## The clock
 
@@ -126,7 +126,7 @@ The harness owns the clock. Your system can't pause it.
 |---|---|---|
 | **On time** | Files returned by the deadline | 100% |
 | **Late** | Returned in the grace window, a further 25% of the budget | falls in a straight line from 100% to 50% |
-| **After grace** | The harness kills the command or drops the request | 0 |
+| **After grace** | The inbox stops accepting the desk | 0 |
 | **No files** | Returned nothing | 0 |
 
 A 35-minute desk, for example, gets until minute 35 for full credit, and until about minute 43¾ for partial credit. After that it scores zero. The shortest possible full run is **660 minutes**, the longest chain of time budgets through the desk graph. `--time-scale` shrinks the budgets for testing, and any value other than 1 makes the run unofficial.
@@ -146,7 +146,7 @@ The judge scores each delivered desk on four dimensions, 0 to 100, against that 
 Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) / 10
 ```
 
-`Dw` is the desk's score from 0 to 10; one Dw is roughly one knowledge-worker day done well. A late desk's Dw is multiplied by its credit. **A run's headline number is the mean Dw over every desk in the run, with misses counted as zero.**
+`Dw` is the desk's score from 0 to 10; one Dw is roughly one knowledge-worker day done well. A late desk's Dw is multiplied by its credit. The mean Dw over every desk in the run, with misses counted as zero, is the desk-work score. **The run's headline score is 70% desk work plus 30% orchestration**, the grade the judge gives the trace for delegation, sequencing, coordination and resilience.
 
 | Dimension | Weight | Asks |
 |---|---|---|
@@ -157,9 +157,9 @@ Dw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10)
 
 The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, acting as a skeptical senior manager. **No API key needed if you have a Claude subscription:** run `schrute score <bundle> --claude-code` and the judge runs through your signed-in [Claude Code](https://claude.com/claude-code) (`claude -p`, same pinned model and prompt, no tools). Prefer a key? Set `ANTHROPIC_API_KEY` instead. `--extra-judges` also asks OpenAI and Gemini for second opinions, which are recorded in the bundle and never change the score.
 
-## Timed harness (for systems you can wire up)
+## Timed harness (the official track)
 
-Mission mode above runs in the Open division. To compete against the clock, connect your system to the harness and it releases desks, enforces deadlines and grades with the pinned judge. Requires Node 20 or newer.
+Mission mode above runs in the Open division, with any AI grading. For the Timed board, the harness hands your system the mission and owns the clock: it opens an inbox, starts each desk's clock as soon as its inputs are delivered, and times every delivery. Your system still does all the orchestrating. Requires Node 20 or newer.
 
 ```bash
 git clone https://github.com/claybowl/schrute-bench && cd schrute-bench
@@ -168,14 +168,14 @@ npm install && npm run build
 # Browse the desks
 node dist/src/cli.js desks --dept ENG
 
-# Smoke test with the stub agent (fast clock, unofficial)
-node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system stub --level 1 --time-scale 0.01
+# Smoke test with the stub team (fast clock, unofficial)
+node dist/src/cli.js run --command "node examples/stub-agent/agent.mjs" --system stub --dept ENG --time-scale 0.01
 
 # A real run against your system
-node dist/src/cli.js run --http http://localhost:8787/desk --system "my-system"
+node dist/src/cli.js run --http http://localhost:8787/mission --system "my-system"
 
-# Grade it and open your leaderboard pull request, in one step
-export ANTHROPIC_API_KEY=...
+# Grade it with the pinned judge and open your leaderboard pull request, in one step
+export ANTHROPIC_API_KEY=...        # or add --claude-code to use your Claude subscription
 node dist/src/cli.js score runs/<run-id>
 ```
 
@@ -190,43 +190,26 @@ Not sure where to start? Run one department (`--dept ENG`, 10 desks) or one leve
 
 ## Connect your system
 
-Two ways in. Pick whichever is easier.
+Your system gets the mission **once**. Two ways in:
 
-| Adapter | You provide | You get | You return |
+| Way in | You provide | You get, once | You send back, per desk |
 |---|---|---|---|
-| `--command "<cmd>"` | Any shell command | The desk packet on stdin and in `$SCHRUTE_DESK_FILE` | Files written to `$SCHRUTE_OUT_DIR`, plus an optional `_meta.json` |
-| `--http <url>` | An HTTP endpoint | `POST` with the desk packet as JSON | `{"files": [{"filename", "content", "encoding"?}], "meta"?: {...}}` |
+| `--command "<cmd>"` | Any shell command | Mission JSON on stdin and in `$SCHRUTE_MISSION_FILE` (`MISSION.md` in `$SCHRUTE_MISSION_MD`), inbox in `$SCHRUTE_INBOX_URL` | `POST $SCHRUTE_INBOX_URL/desks/<DESK-ID>` |
+| `--http <url>` | An HTTP endpoint | One `POST` with the mission JSON; answer `202` and get to work. The inbox is in `output.inbox` | `POST <inbox>/desks/<DESK-ID>` |
 
-**The desk packet:**
+**The inbox** (local to the harness):
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /desks/<DESK-ID>` | `{"files": [{"filename", "content", "encoding"?: "utf8" \| "base64"}], "meta"?: {...}}` | `200 {"status", "credit"}`; `409` if a desk feeding it hasn't been delivered yet, or it was already delivered |
+| `POST /trace` | Trace events, one JSON object per line | `200` |
+| `GET /status` | | Open desks with their deadlines, finished desks, waiting desks |
+
+**The trace.** Required: `assign` (which agent got each desk, `from` which manager), `start` and `finish` per desk, and `handoff` (`fromDesk` → `desk`) each time work moves along an edge. Optional: `review` and `message`. A run fails verification if fewer than one agent per three desks did the work, if a desk started before the desks feeding it finished, or if a handoff is missing.
 
 ```json
-{
-  "benchmark": "schrute-100",
-  "runId": "2026-12-15-a1b2c3",
-  "desk": {
-    "id": "ENG-L05-Amara", "dept": "ENG", "level": 5, "title": "Tech Lead",
-    "brief": "You are Amara, Tech Lead for the Platform team...",
-    "deliverables": [{ "filename": "sprint-summary.md", "description": "..." }],
-    "timeBudgetMin": 35
-  },
-  "upstream": [
-    { "deskId": "ENG-L01-Marcus", "status": "submitted",
-      "files": [{ "filename": "pr-summary.md", "content": "...", "encoding": "utf8" }] }
-  ],
-  "releasedAt": "2026-12-15T10:00:00.000Z",
-  "deadline": "2026-12-15T10:35:00.000Z",
-  "graceEndsAt": "2026-12-15T10:43:45.000Z"
-}
-```
-
-**A minimal HTTP system** ([`examples/http-agent`](examples/http-agent)):
-
-```js
-createServer(async (req, res) => {
-  const packet = JSON.parse(await readBody(req));
-  const files = await myOrchestrator.run(packet);   // your system goes here
-  res.end(JSON.stringify({ files }));               // [{ filename, content }]
-}).listen(8787);
+{"ts":"2026-12-24T10:00:00Z","type":"assign","desk":"ENG-L05-Amara","agent":"tech-lead","from":"eng-manager"}
+{"ts":"2026-12-24T10:00:02Z","type":"handoff","fromDesk":"ENG-L01-Marcus","desk":"ENG-L05-Amara","agent":"tech-lead"}
 ```
 
 Optional `meta` (`costUsd`, `inputTokens`, `outputTokens`, `agents`, `notes`) is self-reported and shown next to your score.
@@ -235,11 +218,10 @@ Examples in [`examples/`](examples):
 
 | Example | What it is |
 |---|---|
-| `stub-agent` | Writes a placeholder for every deliverable. A smoke test that scores near zero. |
-| `http-agent` | A skeleton HTTP server. Replace one function with your system. |
-| `single-llm` | **The baseline**: one Claude call per desk, no orchestration. Every orchestration system should beat it. |
+| `stub-agent` | A stub team: one placeholder agent per desk, run in dependency order, delivered with a full trace. A smoke test that scores near zero. |
+| `http-agent` | A skeleton HTTP system. Replace one function with your orchestrator. |
 
-The packet format is specified in full in [SPEC.md](SPEC.md).
+The mission and inbox are specified in full in [SPEC.md](SPEC.md).
 
 ### Doer users
 
@@ -286,7 +268,7 @@ Submissions live right here in [`submissions/`](submissions), and the standings 
 
 **Which AI should I grade with?** Any. Strong models grade more consistently. The board lists the grader, so use the same one if you want to compare your own runs.
 
-**Does it test my model or my system?** The system. Run the same model through two orchestrators and compare. The single-LLM baseline in `examples/` is the control.
+**Does it test my model or my system?** The system: how it orchestrates, hands off and directs a team of agents. Run the same model through two orchestrators and compare. A single assistant can't enter: the trace has to show a team.
 
 **Can I use any model for the work?** Yes. Only the grader is pinned.
 
@@ -308,7 +290,7 @@ Submissions live right here in [`submissions/`](submissions), and the standings 
 desks/               the 100 desks, schema, and frozen name roster
 judges/              pinned judge configs (v2 current)
 src/                 the harness: scheduler, clock, adapters, judge, bundles, verify
-examples/            stub agent, HTTP skeleton, single-LLM baseline
+examples/            stub team, HTTP skeleton
 submissions/          graded runs, one folder each, added by pull request
 .github/workflows/   CI: verify and re-judge submissions, rebuild the leaderboard
 docs/                the interactive guide

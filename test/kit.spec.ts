@@ -57,7 +57,7 @@ describe("mission mode", () => {
     const { dir } = await newRun();
     const md = await readFile(join(dir, "MISSION.md"), "utf8");
     for (const id of ids) expect(md).toContain(`### ${id}`);
-    expect(md).toMatch(/ENG-L05-Amara \| Tech Lead \| L5 \| ENG-L01-Marcus, ENG-L02-Priya, ENG-L03-Chen, ENG-L04-Sergei/);
+    expect(md).toMatch(/ENG-L05-Amara \| Tech Lead \| L5 \| 35 min \| ENG-L01-Marcus, ENG-L02-Priya, ENG-L03-Chen, ENG-L04-Sergei/);
     expect(md).toContain("no human may assign, route, edit or write");
     expect(JSON.parse(await readFile(join(dir, "mission.json"), "utf8")).desks).toHaveLength(5);
   });

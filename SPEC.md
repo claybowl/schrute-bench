@@ -8,60 +8,73 @@ Within a department, L1–L4 feed L5, then L5 → L6 → … → L10. Fifteen fi
 
 ## 2. The run
 
-1. The harness releases every desk whose upstream desks (within the selected set) have all finished, whatever their outcome.
-2. On release it sends the system a **desk packet** and starts the clock: `budget = timeBudgetMin × 60 s × timeScale`, `deadline = releasedAt + budget`, `graceEndsAt = deadline + 0.25 × budget` (both rounded to whole milliseconds).
+The benchmark measures orchestration: the system under test plans, delegates, sequences and hands off the work itself. The harness never routes work between desks.
+
+1. **Mission.** The harness hands the system the whole selection once (section 3) and opens an inbox.
+2. **Release.** A desk is released, and its clock starts, the moment every desk feeding it (within the selection) has finished, whatever their outcome: `budget = timeBudgetMin × 60 s × timeScale`, `deadline = releasedAt + budget`, `graceEndsAt = deadline + 0.25 × budget` (both rounded to whole milliseconds). A delivery for a desk that is not released yet is refused (409).
 3. The desk finishes with one status:
-   - `submitted`: one or more files returned by the deadline. Credit 1.
-   - `late`: files returned after the deadline but by `graceEndsAt`. Credit `1 − 0.5 × (finishedAt − deadline) / (graceEndsAt − deadline)`, so 1 down to 0.5, rounded to 4 decimals.
-   - `timeout`: `graceEndsAt` passed first. The harness kills the command or aborts the request.
-   - `empty`: returned in time with no files.
-   - `error`: the adapter failed.
+   - `submitted`: one or more files delivered by the deadline. Credit 1.
+   - `late`: files delivered after the deadline but by `graceEndsAt`. Credit `1 − 0.5 × (finishedAt − deadline) / (graceEndsAt − deadline)`, so 1 down to 0.5, rounded to 4 decimals.
+   - `timeout`: `graceEndsAt` passed first. The inbox no longer accepts it.
+   - `empty`: delivered in time with no files.
+   - `error`: the system stopped (its command exited, or it failed) before delivering.
 4. `submitted` and `late` desks are judged, and their Dw is multiplied by their credit. All others score Dw 0.
-5. The run ends when every desk has finished.
+5. The run ends when every desk has finished. The harness then stops the system.
+
+**Mission mode** (`schrute start`) is the same mission without the harness: the system writes `out/<DESK-ID>/` and `out/trace.jsonl` itself, the desk timings come from the trace, and the run is in the Open division and self-graded (section 5).
 
 ### 2.1 Divisions
 
 `run.json` carries `division`: `"timed"` (default when absent) or `"open"`. In an Open run no deadline is enforced: statuses are only `submitted`, `empty` or `error`, every delivered desk has credit 1, and elapsed time is recorded for display. `timeScale` must be 1. Open runs are ranked on their own board and never on the Timed podium.
 
-## 3. Desk packet
+## 3. Mission and inbox
+
+The mission (`mission.json`; `MISSION.md` is the same in prose):
 
 ```json
 {
-  "benchmark": "schrute-100",
-  "benchmarkVersion": "1.0",
-  "runId": "2026-12-14-a1b2c3",
-  "desk": { "id": "ENG-L05-Amara", "dept": "ENG", "level": 5, "title": "Tech Lead", "name": "Amara",
-            "brief": "...", "deliverables": [{ "filename": "sprint-summary.md", "description": "..." }],
-            "timeBudgetMin": 35 },
-  "upstream": [{ "deskId": "ENG-L01-Marcus", "name": "Marcus", "title": "...", "status": "submitted",
-                 "files": [{ "filename": "pr-summary.md", "content": "...", "encoding": "utf8" }] }],
-  "releasedAt": "2026-12-14T10:00:00.000Z",
-  "deadline": "2026-12-14T10:35:00.000Z",
-  "graceEndsAt": "2026-12-14T10:43:45.000Z",
-  "rules": "..."
+  "benchmark": "schrute-100", "benchmarkVersion": "1.0", "runId": "2026-12-24-a1b2c3",
+  "rules": ["..."],
+  "output": { "inbox": "http://127.0.0.1:43123", "deliverDesk": ".../desks/<DESK-ID>", "trace": ".../trace", "status": ".../status" },
+  "desks": [{ "id": "ENG-L05-Amara", "dept": "ENG", "level": 5, "name": "Amara", "title": "Tech Lead", "brief": "...",
+              "deliverables": [{ "filename": "sprint-summary.md", "description": "..." }], "timeBudgetMin": 35,
+              "upstream": ["ENG-L01-Marcus", "ENG-L02-Priya", "ENG-L03-Chen", "ENG-L04-Sergei"] }]
 }
 ```
 
+The command way in gets it on stdin and in `$SCHRUTE_MISSION_FILE`, with the inbox URL in `$SCHRUTE_INBOX_URL`. The HTTP way in gets one `POST` and should answer 2xx at once. The inbox accepts `POST /desks/<DESK-ID>` (`{"files": [...], "meta"?: {...}}`), `POST /trace` (JSON lines), and `GET /status`.
+
 The rubric is not sent. Systems may read the public desk files, but held-out desks (section 7) keep that from paying off.
+
+### 3.1 Trace
+
+One JSON object per line: `ts` (ISO time), `type`, `agent`, and per type `desk`, `from`, `to`, `fromDesk`, `note`. Types: `assign` (`desk`, `agent` = worker, `from` = assigning agent), `start`, `finish`, `handoff` (`fromDesk` → `desk`), `review`, `message`. A run passes only if:
+
+- every delivered desk has `assign`, `start` and `finish`, with assign ≤ start ≤ finish;
+- every edge between two delivered desks has a `handoff`, after the upstream desk's finish, and the downstream desk starts after it;
+- at least `max(2, ceil(delivered / 3))` distinct agents did the delivered desks;
+- nothing is dated before the mission was handed over.
 
 ## 4. Submissions
 
 - Up to 20 files per desk, 512 KB each, relative paths, no `..`.
 - Deliverables are judged as text. For `.xlsx`, `.pptx`, `.docx` or `.pdf` deliverables, return a Markdown or CSV equivalent under the listed filename.
-- Command adapter: write files to `$SCHRUTE_OUT_DIR`; exit 0. `_meta.json` in that folder is optional telemetry.
-- HTTP adapter: respond `200` with `{"files": [{"filename", "content", "encoding": "utf8" | "base64"}], "meta": {...}}`.
+- Deliver to the inbox: `{"files": [{"filename", "content", "encoding": "utf8" | "base64"}], "meta": {...}}`.
 - `meta` (optional, self-reported): `costUsd`, `inputTokens`, `outputTokens`, `agents` (names of agents that worked the desk), `notes`.
 - No human may edit the work during a run.
 
 ## 5. Judging
 
-The judge and its persona are pinned in `judges/v<n>.json`. v2 (current): one official judge, Claude (skeptical senior manager). v1 used a median of Claude, OpenAI (pragmatic VP) and Gemini (neutral auditor) and is no longer official. v2 also lists those two as optional **extra judges**: with `--extra-judges` their verdicts are stored as `extraVerdicts` beside each desk, and never change its score. The judge receives the brief, deliverable list, rubric and up to 200,000 characters of the submitted files, and returns `completion`, `quality`, `accuracy`, `handoff` (0–100) and notes.
+The judge and its persona are pinned in `judges/v<n>.json`. v2 (current): one official judge, Claude (skeptical senior manager). v1 used a median of Claude, OpenAI (pragmatic VP) and Gemini (neutral auditor) and is no longer official. v2 also lists those two as optional **extra judges**: with `--extra-judges` their verdicts are stored as `extraVerdicts` beside each desk, and never change its score. The judge receives the brief, deliverable list, rubric, up to 200,000 characters of the submitted files and up to 100,000 characters of the upstream work the desk received (prompt template v2, so handoff can be scored against what was actually handed over), and returns `completion`, `quality`, `accuracy`, `handoff` (0–100) and notes.
 
 - Combined score per dimension: the median of the pinned judges' scores (with one judge, that judge's scores; v1 used the median of three).
 - `rawDw = (completion × 0.40 + quality × 0.35 + accuracy × 0.15 + handoff × 0.10) / 10`, two decimals.
 - `Dw = rawDw × credit`, two decimals.
 - A desk is flagged when a pinned judge did not answer, or (with several pinned judges) two differ by more than 25 points on a dimension. A run where any delivered desk lacks a pinned judge's verdict is not official.
-- Run score: mean Dw over every selected desk. Unscored desks count as zero.
+- Desk-work score: mean Dw over every selected desk. Unscored desks count as zero.
+- **Orchestration grade**: one per mission run, from the org graph and the trace: `delegation`, `sequencing`, `coordination`, `resilience` (0–100); `orchestration = mean / 10`, two decimals. Stored in `orchestration.json` with its grader. Timed runs use the pinned judge; a run is official only if it did.
+- **Run score** = `0.7 × desk-work + 0.3 × orchestration`, two decimals (weight proposed, pending maintainer sign-off).
+- **Self-graded** runs (mission mode): `judgeConfigVersion: "self"`, one grader named in free text, the same prompts pasted into any AI. They verify, are never official, and show the grader on the board. A maintainer re-grade of a sample with the pinned judge (`schrute rejudge --write`, stored as `verification.json` outside the bundle hash) marks them verified.
 
 ## 6. Bundles and verification
 

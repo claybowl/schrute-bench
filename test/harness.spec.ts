@@ -3,19 +3,16 @@ import { createServer } from "node:http";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commandAdapter } from "../src/adapters/command.js";
-import { httpAdapter } from "../src/adapters/http.js";
-import type { Adapter } from "../src/adapters/types.js";
 import { safeFilename } from "../src/adapters/types.js";
-import { writeRunBundle } from "../src/bundle.js";
+import { commandSystem, httpSystem } from "../src/systems.js";
+import { runMission } from "../src/mission-runner.js";
+import { fakeSystem, judgeText, missionBundle } from "./fake-system.js";
+import { runScore } from "../src/orchestration.js";
 import { criticalPathMin, loadDesks, selectDesks } from "../src/desks.js";
 import { judgeBundle } from "../src/judge-run.js";
 import { loadJudgeConfig, parseScores } from "../src/judges.js";
-import { runBenchmark } from "../src/runner.js";
 import { dw } from "../src/scoring.js";
-import type { DeskPacket, RunRecord } from "../src/types.js";
 import { verifyBundle } from "../src/verify.js";
-import { BENCHMARK, BENCHMARK_VERSION, HARNESS_VERSION } from "../src/version.js";
 
 const all = loadDesks();
 const SCALE = 0.0005; // 1 budget-minute = 30 ms
@@ -52,76 +49,79 @@ describe("scoring", () => {
 
 const eng = selectDesks(all, { mode: "desks", ids: ["ENG-L01-Marcus", "ENG-L02-Priya", "ENG-L03-Chen", "ENG-L04-Sergei", "ENG-L05-Amara"] });
 
-function fakeAdapter(behavior: (p: DeskPacket, signal: AbortSignal) => Promise<{ files: { filename: string; content: Buffer }[] }>): Adapter & { packets: DeskPacket[] } {
-  const packets: DeskPacket[] = [];
-  return {
-    kind: "command",
-    target: "fake",
-    packets,
-    async run(p, signal) {
-      packets.push(p);
-      return { ...(await behavior(p, signal)), meta: null };
-    },
-  };
-}
-
-describe("runner", () => {
-  it("releases a desk only after its upstream finishes and hands it their files", async () => {
-    const adapter = fakeAdapter(async (p) => ({ files: [{ filename: "out.md", content: Buffer.from(`work of ${p.desk.id}`) }] }));
-    const out = await runBenchmark(eng, adapter, { timeScale: SCALE });
+describe("mission runner", () => {
+  it("hands over the whole mission once, opens a desk only after its upstream is delivered, and refuses early deliveries", async () => {
+    const sys = fakeSystem(() => 0);
+    let early = "";
+    const start = sys.start.bind(sys);
+    sys.start = (mission, inbox, signal) => {
+      expect(mission.json.desks.map((d) => d.id)).toEqual(eng.map((d) => d.id));
+      expect(mission.markdown).toContain("ENG-L05-Amara");
+      expect(mission.json.desks[0]).not.toHaveProperty("rubric");
+      try {
+        inbox.deliver("ENG-L05-Amara", [{ filename: "x.md", content: Buffer.from("x") }], null);
+      } catch (e) {
+        early = (e as Error).message;
+      }
+      return start(mission, inbox, signal);
+    };
+    const out = await runMission(eng, sys, { timeScale: SCALE });
+    expect(early).toMatch(/not open yet: deliver ENG-L01-Marcus/);
     expect(out.records.every((r) => r.status === "submitted")).toBe(true);
-    const lead = adapter.packets.find((p) => p.desk.id === "ENG-L05-Amara")!;
-    expect(adapter.packets.indexOf(lead)).toBe(4);
-    expect(lead.upstream.map((u) => u.files[0]!.content).sort()).toEqual(eng.slice(0, 4).map((d) => `work of ${d.id}`).sort());
-    expect(lead.desk).not.toHaveProperty("rubric");
+    expect(sys.released.at(-1)).toBe("ENG-L05-Amara");
+    expect(out.trace).toContain('"type":"handoff"');
   });
 
-  it("scores a timeout as a miss and still releases the downstream desk", async () => {
-    const adapter = fakeAdapter((p, signal) =>
-      p.desk.id === "ENG-L02-Priya"
-        ? new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))
-        : Promise.resolve({ files: p.desk.id === "ENG-L03-Chen" ? [] : [{ filename: "x.md", content: Buffer.from("x") }] }),
-    );
-    const out = await runBenchmark(eng, adapter, { timeScale: SCALE });
+  it("scores a desk that never arrives as a timeout and still opens the desk downstream", async () => {
+    const out = await runMission(eng, fakeSystem((id) => (id === "ENG-L02-Priya" ? null : 0), (id) => id === "ENG-L03-Chen"), { timeScale: SCALE });
     const status = Object.fromEntries(out.records.map((r) => [r.deskId, r.status]));
     expect(status["ENG-L02-Priya"]).toBe("timeout");
     expect(status["ENG-L03-Chen"]).toBe("empty");
     expect(status["ENG-L05-Amara"]).toBe("submitted");
-    const lead = adapter.packets.find((p) => p.desk.id === "ENG-L05-Amara")!;
-    expect(lead.upstream.find((u) => u.deskId === "ENG-L02-Priya")).toMatchObject({ status: "timeout", files: [] });
   });
 });
 
-describe("adapters", () => {
+describe("systems", () => {
   const one = selectDesks(all, { mode: "desks", ids: ["ENG-L01-Marcus"] });
 
-  it("command adapter collects files and _meta.json", async () => {
-    const out = await runBenchmark(one, commandAdapter("node examples/stub-agent/agent.mjs"), { timeScale: 0.01 });
-    expect(out.records[0]!.status).toBe("submitted");
-    expect(out.records[0]!.files.map((f) => f.filename).sort()).toEqual(one[0]!.deliverables.map((d) => d.filename).sort());
-    expect(out.records[0]!.meta).toEqual({ costUsd: 0, agents: ["stub"] });
+  it("command system: the stub team delivers every desk with a passing trace", async () => {
+    const { dir, out } = await missionBundle(eng, commandSystem("node examples/stub-agent/agent.mjs"), { timeScale: 0.01 });
+    expect(out.records.every((r) => r.status === "submitted")).toBe(true);
+    expect(out.records[0]!.files.map((f) => f.filename).sort()).toEqual(eng[0]!.deliverables.map((d) => d.filename).sort());
+    expect((await verifyBundle(dir)).problems).toEqual([]);
   });
 
-  it("command adapter kills a command that runs past the deadline", async () => {
+  it("command system is stopped once every desk has run out of time", async () => {
     const started = Date.now();
-    const out = await runBenchmark(one, commandAdapter("sleep 30"), { timeScale: 0.001 }); // 25 min budget -> 1.5 s
+    const out = await runMission(one, commandSystem("sleep 30"), { timeScale: 0.001 }); // 25 min budget -> 1.9 s with grace
     expect(out.records[0]!.status).toBe("timeout");
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
-  it("http adapter posts the packet and reads files", async () => {
+  it("a system that exits early fails its remaining desks", async () => {
+    const out = await runMission(eng, commandSystem("true"), { timeScale: 1 });
+    expect(out.records.every((r) => r.status === "error")).toBe(true);
+  });
+
+  it("http system: gets the mission once and delivers through the inbox", async () => {
+    let posts = 0;
     const server = createServer(async (req, res) => {
+      posts++;
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
-      const p = JSON.parse(Buffer.concat(chunks).toString()) as DeskPacket;
-      res.end(JSON.stringify({ files: [{ filename: "a.md", content: p.desk.id }, { filename: "b.bin", content: Buffer.from([0, 1]).toString("base64"), encoding: "base64" }] }));
+      const m = JSON.parse(Buffer.concat(chunks).toString());
+      res.writeHead(202).end();
+      await fetch(`${m.output.inbox}/trace`, { method: "POST", body: "" });
+      const r = await fetch(`${m.output.inbox}/desks/${m.desks[0].id}`, { method: "POST", body: JSON.stringify({ files: [{ filename: "a.md", content: "hi" }, { filename: "b.bin", content: Buffer.from([0, 1]).toString("base64"), encoding: "base64" }] }) });
+      expect(r.status).toBe(200);
     });
     await new Promise<void>((r) => server.listen(0, r));
     const port = (server.address() as { port: number }).port;
     try {
-      const out = await runBenchmark(one, httpAdapter(`http://127.0.0.1:${port}/desk`), { timeScale: 0.01 });
+      const out = await runMission(one, httpSystem(`http://127.0.0.1:${port}/mission`), { timeScale: 0.01 });
+      expect(posts).toBe(1);
       expect(out.records[0]!.status).toBe("submitted");
-      expect(out.files.get("ENG-L01-Marcus")!.map((f) => f.content.length)).toEqual([14, 2]);
+      expect(out.files.get("ENG-L01-Marcus")!.map((f) => f.content.length)).toEqual([2, 2]);
     } finally {
       server.close();
     }
@@ -130,17 +130,7 @@ describe("adapters", () => {
 
 describe("bundle, judging and verify", () => {
   async function bundle() {
-    const adapter = fakeAdapter(async (p) =>
-      p.desk.id === "ENG-L04-Sergei" ? { files: [] } : { files: [{ filename: "out.md", content: Buffer.from(`work of ${p.desk.id}`) }] },
-    );
-    const out = await runBenchmark(eng, adapter, { timeScale: 1 });
-    const run: RunRecord = {
-      benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION, runId: out.runId, system: "test",
-      adapter: { kind: "command", target: "fake" }, selection: { mode: "desks", value: null, deskIds: eng.map((d) => d.id) },
-      timeScale: 1, startedAt: out.startedAt, endedAt: out.endedAt, desks: out.records,
-    };
-    const dir = await mkdtemp(join(tmpdir(), "schrute-bundle-"));
-    await writeRunBundle(dir, run, out.files);
+    const { dir } = await missionBundle(eng, fakeSystem(() => 0, (id) => id === "ENG-L04-Sergei"), { timeScale: 1 });
     return dir;
   }
 
@@ -148,7 +138,7 @@ describe("bundle, judging and verify", () => {
   const fakeFetch = (async (url: string) => {
     const provider = url.includes("anthropic") ? "claude" : url.includes("openai") ? "openai" : "gemini";
     const s = scoresBy[provider]!;
-    const text = JSON.stringify({ completion: s, quality: s, accuracy: s, handoff: s, notes: provider });
+    const text = judgeText(s, provider);
     const body = provider === "claude" ? { content: [{ type: "text", text }] } : provider === "openai" ? { choices: [{ message: { content: text } }] } : { candidates: [{ content: { parts: [{ text }] } }] };
     return new Response(JSON.stringify(body), { status: 200 });
   }) as unknown as typeof fetch;
@@ -163,6 +153,8 @@ describe("bundle, judging and verify", () => {
     expect(summary.meanDw).toBe(4.8);
     const report = await verifyBundle(dir);
     expect(report.problems).toEqual([]);
+    expect(report.orchestration).toBe(6);
+    expect(report.runScore).toBe(runScore(4.8, 6));
     expect(report.official).toBe(true);
     expect(report.category).toBe("lite");
   });

@@ -169,7 +169,7 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
 
   let orchestration: number | null = null;
   let finalScore: number | null = null;
-  if (run.adapter.kind === "mission") {
+  if (run.mission) {
     const tracePath = join(dir, TRACE_FILE);
     if (!existsSync(tracePath)) problems.push(`mission run has no ${TRACE_FILE}`);
     else {
@@ -180,15 +180,27 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
       problems.push(...report.problems.map((p) => `trace: ${p}`));
       for (const rec of run.desks) {
         const t = report.desks[rec.deskId];
-        if (delivered.has(rec.deskId) && t && (t.startedAt !== rec.releasedAt || t.finishedAt !== rec.finishedAt)) problems.push(`${rec.deskId}: timings in run.json do not match the trace`);
+        // Self-run missions take their timings from the trace; harness missions keep the harness clock.
+        if (run.adapter.kind === "manual" && delivered.has(rec.deskId) && t && (t.startedAt !== rec.releasedAt || t.finishedAt !== rec.finishedAt)) problems.push(`${rec.deskId}: timings in run.json do not match the trace`);
       }
       const orchPath = join(dir, ORCHESTRATION_FILE);
       if (!existsSync(orchPath)) {
-        if (judging) problems.push(`mission run has no ${ORCHESTRATION_FILE}`);
+        if (judging) {
+          official = false;
+          notes.push(`orchestration not graded yet: re-run judge`);
+          if (judging.judgeConfigVersion === SELF_GRADED) problems.push(`mission run has no ${ORCHESTRATION_FILE}`);
+        }
       } else {
         const o = JSON.parse(await readFile(orchPath, "utf8")) as OrchestrationRecord;
         if (o.score !== orchScore(o.scores)) problems.push(`orchestration score ${o.score} does not recompute (expected ${orchScore(o.scores)})`);
         orchestration = o.score;
+        if (judging?.judgeConfigVersion !== SELF_GRADED) {
+          const pinnedJudge = loadJudgeConfig().judges[0]!;
+          if (o.grader !== `${pinnedJudge.provider}:${pinnedJudge.model}`) {
+            official = false;
+            notes.push(`orchestration graded by ${o.grader}, not the pinned judge`);
+          }
+        }
         if (summary) finalScore = runScore(summary.meanDw, o.score);
       }
     }
