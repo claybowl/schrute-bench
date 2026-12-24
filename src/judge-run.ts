@@ -1,6 +1,6 @@
 import { loadDesks } from "./desks.js";
 import { buildJudgePrompt, promptSha256, runJudge, runJudgeViaClaudeCode, type JudgeConfig } from "./judges.js";
-import { readDeskFiles, readJudging, readRun, writeJudging, type Manifest } from "./bundle.js";
+import { readDeskFiles, readJudging, readRun, readUpstream, writeJudging, type Manifest } from "./bundle.js";
 import { isDelivered, scoreDesk, summarize, zeroDesk, type Summary } from "./scoring.js";
 import type { DeskJudging, JudgingRecord } from "./types.js";
 
@@ -52,7 +52,7 @@ export async function judgeBundle(dir: string, opts: JudgeRunOptions): Promise<{
     for (let rec = queue.shift(); rec; rec = queue.shift()) {
       const desk = desks.get(rec.deskId);
       if (!desk) throw new Error(`bundle has unknown desk ${rec.deskId}`);
-      const prompt = buildJudgePrompt(desk, await readDeskFiles(dir, run, rec.deskId), opts.config.maxWorkChars);
+      const prompt = buildJudgePrompt(desk, await readDeskFiles(dir, run, rec.deskId), opts.config.maxWorkChars, await readUpstream(dir, run, desk, desks));
       const settled = await Promise.allSettled(active.map((j) => call(j, prompt)));
       const verdicts = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
       const errors = settled.flatMap((s, i) => (s.status === "rejected" ? [`${active[i]!.provider} (${active[i]!.model}): ${String((s.reason as Error)?.message ?? s.reason)}`] : []));

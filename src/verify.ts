@@ -7,6 +7,11 @@ import { loadDesks, upstreamInSet } from "./desks.js";
 import { CURRENT_JUDGE_VERSION, loadJudgeConfig, promptSha256, SELF_GRADED } from "./judges.js";
 import { applyCredit, combine, dw, GRACE_FRACTION, isDelivered, lateCredit, summarize, type Summary } from "./scoring.js";
 import { BENCHMARK, BENCHMARK_VERSION } from "./version.js";
+import { checkTrace, parseTrace } from "./trace.js";
+import { orchScore, runScore, type OrchestrationRecord } from "./orchestration.js";
+
+const TRACE_FILE = "trace.jsonl";
+const ORCHESTRATION_FILE = "orchestration.json";
 
 export interface VerifyReport {
   ok: boolean;
@@ -18,6 +23,9 @@ export interface VerifyReport {
   problems: string[];
   notes: string[];
   summary: Summary | null;
+  /** Mission runs: the orchestration grade (0-10) and the run score that combines it with mean Dw. */
+  orchestration: number | null;
+  runScore: number | null;
   bundleSha256: string;
 }
 
@@ -159,6 +167,33 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
     }
   }
 
+  let orchestration: number | null = null;
+  let finalScore: number | null = null;
+  if (run.adapter.kind === "mission") {
+    const tracePath = join(dir, TRACE_FILE);
+    if (!existsSync(tracePath)) problems.push(`mission run has no ${TRACE_FILE}`);
+    else {
+      const { events, problems: parseProblems } = parseTrace(await readFile(tracePath, "utf8"));
+      problems.push(...parseProblems);
+      const delivered = new Set(run.desks.filter((d) => isDelivered(d.status)).map((d) => d.deskId));
+      const report = checkTrace(events, run.desks.map((d) => desks.get(d.deskId)!).filter(Boolean), delivered, run.startedAt);
+      problems.push(...report.problems.map((p) => `trace: ${p}`));
+      for (const rec of run.desks) {
+        const t = report.desks[rec.deskId];
+        if (delivered.has(rec.deskId) && t && (t.startedAt !== rec.releasedAt || t.finishedAt !== rec.finishedAt)) problems.push(`${rec.deskId}: timings in run.json do not match the trace`);
+      }
+      const orchPath = join(dir, ORCHESTRATION_FILE);
+      if (!existsSync(orchPath)) {
+        if (judging) problems.push(`mission run has no ${ORCHESTRATION_FILE}`);
+      } else {
+        const o = JSON.parse(await readFile(orchPath, "utf8")) as OrchestrationRecord;
+        if (o.score !== orchScore(o.scores)) problems.push(`orchestration score ${o.score} does not recompute (expected ${orchScore(o.scores)})`);
+        orchestration = o.score;
+        if (summary) finalScore = runScore(summary.meanDw, o.score);
+      }
+    }
+  }
+
   return {
     ok: problems.length === 0,
     official: official && problems.length === 0,
@@ -167,6 +202,8 @@ export async function verifyBundle(dir: string): Promise<VerifyReport> {
     problems,
     notes,
     summary,
+    orchestration,
+    runScore: finalScore,
     bundleSha256: actual.bundleSha256,
   };
 }

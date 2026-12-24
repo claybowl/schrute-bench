@@ -3,14 +3,14 @@ import { parseArgs } from "node:util";
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { computeManifest, VERIFICATION_FILE } from "./bundle.js";
-import { advanceKit, gradeKit, packKit, readKit, startKit } from "./kit.js";
+import { checkKit, gradeKit, packKit, readKit, startKit } from "./kit.js";
 import { commandAdapter } from "./adapters/command.js";
 import { httpAdapter } from "./adapters/http.js";
 import type { Adapter } from "./adapters/types.js";
 import { writeRunBundle } from "./bundle.js";
 import { criticalPathMin, loadDesks, selectDesks, type Selection } from "./desks.js";
 import { judgeBundle } from "./judge-run.js";
-import { loadJudgeConfig, runJudge, runJudgeViaClaudeCode, type JudgeConfig } from "./judges.js";
+import { claudeCodeText, loadJudgeConfig, modelText, type JudgeConfig } from "./judges.js";
 import { runBenchmark } from "./runner.js";
 import type { Summary } from "./scoring.js";
 import type { JudgeProvider, RunRecord } from "./types.js";
@@ -25,14 +25,14 @@ const HELP = `schrute ${HARNESS_VERSION}: the ${BENCHMARK} benchmark for AI agen
 
 Take the benchmark, grade it with any AI, and send the result to the leaderboard as a pull request.
 
-Take it with any AI (the Prompt Kit):
+Mission mode: hand your orchestration system the whole job, grade with any AI, submit by PR:
   schrute start --system "<name>" [--dept ENG | --level 5 | --desks ID,ID] [--out schrute-run]
-              make a run folder with a ready-to-paste PROMPT.md for every desk that can start
-  schrute next <run-folder> [--skip ID,ID]
-              pick up the work you saved in <desk>/work/ and release the desks it unlocks
+              write MISSION.md: every desk, the org chart and the dependency graph, for your system in one handoff
+  schrute check <run-folder>
+              check out/ and the orchestration trace (a real team, dependency order, every handoff)
   schrute grade <run-folder> --grader "<AI you grade with>" [--api claude|openai|gemini | --claude-code]
-              write a GRADE-PROMPT.md per desk to paste into that AI; save each reply as <desk>/grade.json.
-              With --api or --claude-code it grades for you
+              write grading prompts (one per desk, plus orchestration) to paste into that AI; save each reply as
+              grading/<name>.json. With --api or --claude-code it grades for you
   schrute pack <run-folder> [--out submission] [--grader "<AI>"]
               build the submission folder for the leaderboard pull request
   schrute submit <bundle-dir> [--leaderboard owner/repo] [--dry-run]
@@ -118,37 +118,36 @@ async function main(argv: string[]): Promise<number> {
       json: { type: "boolean" }, help: { type: "boolean", short: "h" },
       practice: { type: "boolean" }, untimed: { type: "boolean" }, "extra-judges": { type: "boolean" }, "claude-code": { type: "boolean" }, leaderboard: { type: "string" }, "dry-run": { type: "boolean" },
       sample: { type: "string" }, tolerance: { type: "string" },
-      skip: { type: "string" }, grader: { type: "string" }, api: { type: "string" }, write: { type: "boolean" },
+      grader: { type: "string" }, api: { type: "string" }, write: { type: "boolean" },
     },
   });
 
   switch (cmd) {
     case "start": {
-      if (!values.system) throw new Error('--system is required: a name for what you are testing, e.g. --system "ChatGPT solo" or --system "my-crew"');
+      if (!values.system) throw new Error('--system is required: the name of the orchestration system you are testing, e.g. --system "my-crew"');
       const sel = selection(values);
       const desks = selectDesks(loadDesks(), sel);
-      const dir = resolve(values.out ?? "schrute-run");
-      const { kit, released } = await startKit(dir, values.system, desks, sel);
-      console.log(`Run ${kit.runId}: ${desks.length} desks in ${dir}\n`);
-      console.log(`${released.length} desks are ready now. For each one, paste <desk>/PROMPT.md into your AI and save the files it makes into <desk>/work/:`);
-      for (const id of released) console.log(`  ${id}/PROMPT.md`);
-      console.log(`\nThen run: schrute next ${values.out ?? "schrute-run"}   (unlocks the desks that build on that work)`);
-      console.log("HOW-TO.md in the folder has the whole flow.");
+      const out = values.out ?? "schrute-run";
+      const kit = await startKit(resolve(out), values.system, desks, sel);
+      console.log(`Mission ${kit.runId}: ${desks.length} desks, written to ${resolve(out)}\n`);
+      console.log(`Give ${join(out, "MISSION.md")} (or mission.json) to your orchestration system in one handoff.`);
+      console.log(`It staffs the desks with agents, runs them in dependency order, and writes the work and its trace to ${join(out, "out")}/.`);
+      console.log(`\nWhen it's done: schrute check ${out}`);
       return 0;
     }
-    case "next": {
+    case "check": {
       const dir = positionals[0];
-      if (!dir) throw new Error("usage: schrute next <run-folder> [--skip ID,ID]");
-      const skip = values.skip ? String(values.skip).split(",").map((x) => x.trim()).filter(Boolean) : [];
-      const st = await advanceKit(resolve(dir), skip);
-      if (st.finished.length) console.log(`Finished: ${st.finished.join(", ")}`);
-      if (st.released.length) {
-        console.log(`\nNew prompts ready (upstream work already pasted in):`);
-        for (const id of st.released) console.log(`  ${id}/PROMPT.md`);
+      if (!dir) throw new Error("usage: schrute check <run-folder>");
+      const r = await checkKit(resolve(dir));
+      console.log(`${r.delivered.length} desks delivered${r.missing.length ? `, ${r.missing.length} delivered nothing and score zero (${r.missing.slice(0, 5).join(", ")}${r.missing.length > 5 ? ", ..." : ""})` : ""}.`);
+      console.log(`Trace: ${r.events} events, ${r.agents.length} agents, orchestrators ${r.orchestrators.join(", ") || "none named"}, handoffs ${r.handoffs.found}/${r.handoffs.expected}, reviews ${r.reviews}, most desks at once ${r.maxParallel}.`);
+      if (!r.ok) {
+        console.log("\nNot ready to submit:");
+        for (const p of r.problems.slice(0, 30)) console.log(`  ✗ ${p}`);
+        if (r.problems.length > 30) console.log(`  ... and ${r.problems.length - 30} more`);
+        return 1;
       }
-      console.log(`\n${st.done.length} done · ${st.inProgress.length} to do now · ${st.waiting.length} waiting on upstream desks`);
-      if (st.inProgress.length) console.log(`To do now: ${st.inProgress.join(", ")}`);
-      if (!st.inProgress.length && !st.waiting.length) console.log(`\nAll desks done. Next: schrute grade ${dir} --grader "<the AI you grade with>"`);
+      console.log(`\nChecks out. Next: schrute grade ${dir} --grader "<the AI you grade with>"`);
       return 0;
     }
     case "grade": {
@@ -162,18 +161,17 @@ async function main(argv: string[]): Promise<number> {
         if (!spec) throw new Error(`unknown --api ${provider} (expected claude, openai or gemini)`);
         const key = process.env[spec.apiKeyEnv];
         if (!key && !(provider === "claude" && values["claude-code"])) throw new Error(`--api ${provider} needs ${spec.apiKeyEnv} set${provider === "claude" ? ", or use --claude-code" : ""}`);
-        auto = { spec, call: (prompt) => (key ? runJudge(spec, key, prompt) : runJudgeViaClaudeCode(spec, prompt)) };
+        auto = { label: `${spec.provider}:${spec.model}`, call: async (prompt) => (key ? modelText(spec, key, prompt) : (await claudeCodeText(spec, prompt)).text) };
       } else if (!values.grader && !(await readKit(resolve(dir))).grader) {
         throw new Error('say which AI you will grade with, e.g. --grader "ChatGPT (GPT-5)" or --grader "Gemini 2.5 Pro"');
       }
       const r = await gradeKit(resolve(dir), { grader: values.grader, auto, role: config.judges[0]!.role, maxWorkChars: config.maxWorkChars, log });
-      if (r.unfinished.length) console.log(`Note: ${r.unfinished.length} desks are not finished yet and were not graded (${r.unfinished.slice(0, 5).join(", ")}${r.unfinished.length > 5 ? ", ..." : ""}).`);
-      if (auto) console.log(`\nGraded ${r.graded.length} desks.${r.missing.length ? ` ${r.missing.length} failed; run grade again to retry them.` : ""}`);
+      if (auto) console.log(`\nGraded ${r.graded.length}.${r.missing.length ? ` ${r.missing.length} failed; run grade again to retry them.` : ""}`);
       else if (r.missing.length) {
-        console.log(`\nWrote ${r.prompts.length} grading prompts. For each desk, paste <desk>/GRADE-PROMPT.md into a fresh chat and save the reply as <desk>/grade.json:`);
-        for (const id of r.missing) console.log(`  ${id}/GRADE-PROMPT.md`);
-      } else console.log("\nEvery finished desk has a grade.json.");
-      if (!r.missing.length && !r.unfinished.length) console.log(`Next: schrute pack ${dir}`);
+        console.log(`\nWrote ${r.prompts.length} grading prompts in ${join(dir, "grading")}/. Paste each into a fresh chat with your AI and save its reply beside it:`);
+        for (const n of r.missing) console.log(`  ${n === "orchestration" ? "ORCHESTRATION" : n}.md  ->  ${n}.json`);
+      } else console.log("\nEverything is graded.");
+      if (!r.missing.length) console.log(`Next: schrute pack ${dir}`);
       return 0;
     }
     case "pack": {
@@ -185,6 +183,7 @@ async function main(argv: string[]): Promise<number> {
       printReport(report);
       if (!report.ok) return 1;
       if (report.summary) printSummary(report.summary);
+      if (report.runScore != null) console.log(`Orchestration ${report.orchestration} / 10. Run score ${report.runScore} / 10.`);
       const folder = bundle.slice(outRoot.length + 1).split(/[\\/]/)[0];
       console.log(`\nSubmission ready: ${bundle}`);
       console.log("\nOpen the leaderboard pull request, either way:");

@@ -3,12 +3,16 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { readJudging, readRun, VERIFICATION_FILE } from "./bundle.js";
 import { SELF_GRADED } from "./judges.js";
+import { ORCHESTRATION_WEIGHT } from "./orchestration.js";
 import { verifyBundle } from "./verify.js";
 
 export interface BoardRow {
   system: string;
   runId: string;
   meanDw: number;
+  /** Mission runs: orchestration grade 0-10, and the run score they rank by. */
+  orchestration: number | null;
+  score: number;
   category: "full" | "lite";
   division: "timed" | "open";
   official: boolean;
@@ -44,7 +48,7 @@ export async function buildBoard(dir: string, log: (l: string) => void = () => {
       const selfGraded = judging?.judgeConfigVersion === SELF_GRADED;
       const verification = existsSync(join(path, VERIFICATION_FILE)) ? (JSON.parse(await readFile(join(path, VERIFICATION_FILE), "utf8")) as { pass?: boolean; bundleSha256?: string }) : null;
       rows.push({
-        system: run.system, runId, meanDw: s.meanDw, category: report.category, division: report.division, official: report.official,
+        system: run.system, runId, meanDw: s.meanDw, orchestration: report.orchestration, score: report.runScore ?? s.meanDw, category: report.category, division: report.division, official: report.official,
         gradedBy: (judging?.judges ?? []).map((j) => j.model).join(", "), selfGraded,
         verified: Boolean(verification?.pass && verification.bundleSha256 === report.bundleSha256), desks: s.desks,
         late: s.byStatus.late ?? 0, missed: (s.byStatus.timeout ?? 0) + (s.byStatus.empty ?? 0) + (s.byStatus.error ?? 0),
@@ -53,7 +57,7 @@ export async function buildBoard(dir: string, log: (l: string) => void = () => {
     }
   }
   const rank = (r: BoardRow) => (r.division === "open" ? 4 : 0) + (r.category === "full" ? 0 : 2) + (r.official ? 0 : 1);
-  return rows.sort((a, b) => rank(a) - rank(b) || b.meanDw - a.meanDw);
+  return rows.sort((a, b) => rank(a) - rank(b) || b.score - a.score);
 }
 
 function grade(r: BoardRow): string {
@@ -67,10 +71,10 @@ export function boardMarkdown(rows: BoardRow[]): string {
       ? [
           `## ${title}`,
           "",
-          "| # | System | Mean Dw | Graded by | Late | Missed | Wall time | Cost | Run |",
-          "|---|---|---|---|---|---|---|---|---|",
+          "| # | System | Score | Desk work (mean Dw) | Orchestration | Graded by | Late | Missed | Wall time | Cost | Run |",
+          "|---|---|---|---|---|---|---|---|---|---|---|",
           ...list.map((r, i) =>
-            `| ${i + 1} | ${r.system} | **${r.meanDw}** | ${grade(r)} | ${r.late} | ${r.missed} | ${r.wallTimeMin} min | ${r.reportedCostUsd != null ? `$${r.reportedCostUsd}` : "n/a"} | [${r.runId}](submissions/${r.path}) |`,
+            `| ${i + 1} | ${r.system} | **${r.score}** | ${r.meanDw} | ${r.orchestration ?? "n/a"} | ${grade(r)} | ${r.late} | ${r.missed} | ${r.wallTimeMin} min | ${r.reportedCostUsd != null ? `$${r.reportedCostUsd}` : "n/a"} | [${r.runId}](submissions/${r.path}) |`,
           ),
           "",
         ].join("\n")
@@ -78,7 +82,7 @@ export function boardMarkdown(rows: BoardRow[]): string {
   return [
     "# Schrute-100 leaderboard",
     "",
-    "Mean Dw (0-10) over every desk in the run; missed desks count as zero, late desks at reduced credit. Each row says which AI graded it. Self-graded rows are marked ✅ verified once a maintainer re-grades a sample of desks with the pinned judge and the scores hold up.",
+    `Score (0-10): for mission runs, ${Math.round((1 - ORCHESTRATION_WEIGHT) * 100)}% mean desk Dw plus ${Math.round(ORCHESTRATION_WEIGHT * 100)}% orchestration grade; for harness runs, mean desk Dw. Missed desks count as zero, late desks at reduced credit. Each row says which AI graded it. Self-graded rows are marked ✅ verified once a maintainer re-grades a sample of desks with the pinned judge and the scores hold up.`,
     "",
     "# Timed division",
     "",
@@ -88,7 +92,7 @@ export function boardMarkdown(rows: BoardRow[]): string {
     table("Timed: Lite (department or level slices)", rows.filter((r) => r.division === "timed" && r.category === "lite")),
     "# Open division",
     "",
-    "No deadlines and no time penalty; elapsed time is recorded and shown. Same rubric. Prompt Kit runs land here. Open scores are not comparable with Timed scores, and scores from different graders are only roughly comparable.",
+    "No deadlines and no time penalty; elapsed time is recorded and shown. Same rubric. Mission runs land here. Open scores are not comparable with Timed scores, and scores from different graders are only roughly comparable.",
     "",
     table("Open: Full (100 desks)", rows.filter((r) => r.division === "open" && r.category === "full")),
     table("Open: Lite (department or level slices)", rows.filter((r) => r.division === "open" && r.category === "lite")),

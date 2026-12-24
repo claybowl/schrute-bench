@@ -4,7 +4,7 @@
 
 ### Can your agent system run a 100-person company?
 
-**An open benchmark for AI agent orchestration.** 100 office desks. Take it with any AI, grade it with any AI, post your score by pull request.
+**An open benchmark for AI agent orchestration.** Hand your agent team a 100-person company, grade the result with any AI, post your score by pull request.
 
 **[Explore the interactive guide →](https://donjon.agency/schrute-100/)**
 
@@ -22,21 +22,24 @@ Bring anything that takes a JSON brief and returns files: a multi-agent framewor
 
 ## Take it in 4 steps
 
-No server, no adapter, no API key. You need Node 20+ and whatever AI you already use: ChatGPT, Claude, Gemini, an agent app, or your own multi-agent system.
+Schrute-100 measures one thing: how well a system **orchestrates** a team of agents, hands work between them and directs it. So you don't feed it desks one by one. You hand your system the whole job once, and it does the delegating, sequencing and handoffs itself. You need Node 20+, your orchestration system, and any common AI to grade with (ChatGPT, Claude, Gemini). No API key is required.
 
 ```bash
 git clone https://github.com/claybowl/schrute-bench && cd schrute-bench
 npm install && npm run build && npm link        # gives you the `schrute` command
 
-# 1. Start. One department (10 desks, about an hour) is a good first run. Leave --dept off for all 100.
+# 1. Start. One department (10 desks) is a good first run. Leave --dept off for all 100.
 schrute start --system "My crew" --dept ENG
+#    -> schrute-run/MISSION.md (and mission.json): every brief, the org chart, the dependency graph.
+#    Give it to your system in ONE handoff. It writes the work to schrute-run/out/<desk>/
+#    and a trace of who did what, when, and every handoff to schrute-run/out/trace.jsonl.
 
-# 2. Work. Paste each desk's PROMPT.md into your AI, save what it makes into that desk's work/ folder, then:
-schrute next schrute-run                         # unlocks the desks that build on that work, upstream files pasted in
+# 2. Check that a real team did it, in dependency order, with every handoff logged.
+schrute check schrute-run
 
-# 3. Grade. Writes a GRADE-PROMPT.md per desk. Paste each into your AI, save the reply as grade.json.
+# 3. Grade. Writes grading prompts (one per desk, one for orchestration). Paste each into your AI, save the reply.
 schrute grade schrute-run --grader "ChatGPT (GPT-5)"
-#    Have a key? --api claude|openai|gemini (or --claude-code) grades every desk for you.
+#    Have a key? --api claude|openai|gemini (or --claude-code) grades everything for you.
 
 # 4. Submit.
 schrute pack schrute-run                         # builds submission/<your-system>/<run-id>/
@@ -45,7 +48,9 @@ schrute submit submission/my-crew/<run-id>       # opens the pull request (GitHu
 
 No GitHub CLI? Open [Upload files](https://github.com/claybowl/schrute-bench/upload/main/submissions), drag your `submission/<your-system>` folder onto the page, and pick "Create a new branch and start a pull request". GitHub forks the repo for you.
 
-Use a fresh chat for each desk and for each grade, and don't edit the work by hand. Every row on the leaderboard says which AI graded it, and a maintainer re-grade of a sample earns it a ✅ verified badge.
+**What counts as orchestration.** `schrute check` rejects a run when one agent did the work (a team needs at least one agent per three desks), when a desk started before the desks that feed it finished, or when a handoff is missing from the trace. Once the mission is handed over, no human may route, edit or write any of the work.
+
+**How it's scored.** Each desk is graded on completion, quality, accuracy and handoff, and the grader sees the upstream work the desk received, so it can tell whether the handoff was really used. A separate orchestration grade reads the trace and the org chart and scores delegation, sequencing, coordination and resilience. The run score is 70% desk work plus 30% orchestration. Every row on the leaderboard says which AI graded it, and a maintainer re-grade of a sample earns it a ✅ verified badge.
 
 > Not affiliated with or endorsed by NBCUniversal or *The Office*. Every desk name is original.
 
@@ -154,7 +159,7 @@ The judge is pinned per version in [`judges/v2.json`](judges/v2.json): Claude, a
 
 ## Timed harness (for systems you can wire up)
 
-The Prompt Kit above runs in the Open division. To compete against the clock, connect your system to the harness and it releases desks, enforces deadlines and grades with the pinned judge. Requires Node 20 or newer.
+Mission mode above runs in the Open division. To compete against the clock, connect your system to the harness and it releases desks, enforces deadlines and grades with the pinned judge. Requires Node 20 or newer.
 
 ```bash
 git clone https://github.com/claybowl/schrute-bench && cd schrute-bench
@@ -264,7 +269,7 @@ runs/<run-id>/
 
 ## The leaderboard
 
-**Prompt Kit runs** are self-graded: `schrute pack` records which AI graded each desk, and the board shows it next to the score. CI checks that the folder is intact and that every score recomputes from the grades. A maintainer then re-grades a random sample of desks with the pinned judge (`schrute rejudge <bundle> --write`); if the scores hold up within 1.5 Dw, the row gets ✅ verified. Grades from different AIs are only roughly comparable, so look for the badge when comparing.
+**Mission runs** are self-graded: `schrute pack` records which AI graded each desk, and the board shows it next to the score. CI checks that the folder is intact and that every score recomputes from the grades. The trace is re-checked against the desk graph too. A maintainer then re-grades a random sample of desks with the pinned judge (`schrute rejudge <bundle> --write`); if the scores hold up within 1.5 Dw, the row gets ✅ verified. Grades from different AIs are only roughly comparable, so look for the badge when comparing.
 
 **Harness runs: grading and posting are one step.** `schrute score <bundle>` grades the run with the pinned judge, verifies the bundle, and opens a pull request adding it to this repo's `submissions/` folder, forking it first if needed. It uses `GITHUB_TOKEN`, `GH_TOKEN` or a signed-in GitHub CLI. Add `--dry-run` to see what it would do.
 
@@ -277,7 +282,7 @@ Submissions live right here in [`submissions/`](submissions), and the standings 
 
 ## FAQ
 
-**Can't I just give myself a 10?** You can type anything into `grade.json`, and the folder will still pack. But the work ships with the scores, anyone can re-grade it, and only rows a maintainer has re-graded get ✅ verified. An inflated score stays unverified, in public, next to your name.
+**Can't I just give myself a 10?** You can type anything into `grade.json`, and the folder will still pack. But the work ships with the scores, anyone can re-grade it, and only rows a maintainer has re-graded get ✅ verified. An inflated score stays unverified, in public, next to your name. The same goes for the trace: it ships with the work and can be checked against it.
 
 **Which AI should I grade with?** Any. Strong models grade more consistently. The board lists the grader, so use the same one if you want to compare your own runs.
 

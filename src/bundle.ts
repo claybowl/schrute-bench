@@ -10,7 +10,9 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import type { JudgingRecord, RunRecord, SubmittedFile } from "./types.js";
+import type { Desk, JudgingRecord, RunRecord, SubmittedFile } from "./types.js";
+import { upstreamInSet } from "./desks.js";
+import type { UpstreamWork } from "./judges.js";
 
 const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
@@ -71,6 +73,18 @@ export async function readDeskFiles(dir: string, run: RunRecord, deskId: string)
   const rec = run.desks.find((d) => d.deskId === deskId);
   if (!rec) return [];
   return Promise.all(rec.files.map(async (f) => ({ filename: f.filename, content: await readFile(join(dir, "files", deskId, ...f.filename.split("/"))) })));
+}
+
+/** The work each upstream desk in the run handed to `desk`, for the judge. */
+export async function readUpstream(dir: string, run: RunRecord, desk: Desk, all: Map<string, Desk>): Promise<UpstreamWork[]> {
+  const selected = new Set(run.desks.map((d) => d.deskId));
+  return Promise.all(
+    upstreamInSet(desk, selected).map(async (id) => {
+      const rec = run.desks.find((d) => d.deskId === id)!;
+      const delivered = rec.status === "submitted" || rec.status === "late";
+      return { deskId: id, title: all.get(id)?.title ?? id, delivered, files: delivered ? await readDeskFiles(dir, run, id) : [] };
+    }),
+  );
 }
 
 export async function readJudging(dir: string): Promise<JudgingRecord | null> {

@@ -1,57 +1,58 @@
 /**
- * The Prompt Kit: take Schrute-100 with any AI tool, no adapter or server needed.
+ * Mission mode: hand a whole department (or the whole company) to an orchestration system in one go.
  *
- *   schrute start   makes a run folder and writes a ready-to-paste PROMPT.md for every desk that can start
- *   schrute next    notices finished desks (files saved in <desk>/work/) and releases the desks they unlock
- *   schrute grade   writes a GRADE-PROMPT.md per finished desk to paste into any AI (or calls an API for you)
- *   schrute pack    turns the folder into a standard result bundle, ready for a leaderboard pull request
+ *   schrute start   writes MISSION.md and mission.json: every brief, the org chart and the dependency graph
+ *                   (the person gives this to their system once and does nothing else)
+ *   schrute check   checks the system's output and its orchestration trace against the desk graph
+ *   schrute grade   writes grading prompts for any AI (one per desk, plus one for orchestration), or calls an API
+ *   schrute pack    turns the folder into a result bundle for a leaderboard pull request
  *
- * Kit runs are always in the Open division (no clock) and self-graded: the bundle records which AI
- * graded it, and the leaderboard shows that next to the score.
+ * The system under test does all the delegating, sequencing and handing off, and proves it in
+ * out/trace.jsonl. Mission runs are in the Open division (no harness clock) and self-graded: the
+ * bundle names the AI that graded it.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { writeJudging, writeRunBundle } from "./bundle.js";
 import { loadDesks, upstreamInSet, type Selection } from "./desks.js";
-import { buildJudgePrompt, parseScores, promptSha256, SELF_GRADED, type JudgeSpec } from "./judges.js";
+import { buildJudgePrompt, parseScores, promptSha256, SELF_GRADED, type UpstreamWork } from "./judges.js";
+import { orchestrationPrompt, orchScore, parseOrchScores, type OrchestrationRecord } from "./orchestration.js";
 import { GRACE_FRACTION, scoreDesk, summarize, zeroDesk } from "./scoring.js";
 import { slugify } from "./submit.js";
+import { checkTrace, minAgents, parseTrace, type TraceReport } from "./trace.js";
 import type { Desk, DeskJudging, DeskRecord, JudgingRecord, RunRecord, SubmittedFile } from "./types.js";
 import { BENCHMARK, BENCHMARK_VERSION, HARNESS_VERSION } from "./version.js";
 
-export const KIT_FORMAT = "schrute-kit/1";
 export { SELF_GRADED };
+export const KIT_FORMAT = "schrute-mission/1";
+export const TRACE_FILE = "trace.jsonl";
+export const ORCHESTRATION_FILE = "orchestration.json";
 
 export interface KitState {
   format: typeof KIT_FORMAT;
   runId: string;
   system: string;
   selection: RunRecord["selection"];
+  /** When the mission was handed over. Nothing in the trace may come before it. */
   startedAt: string;
   /** Free text naming the AI that graded the work, e.g. "ChatGPT (GPT-5)". */
   grader: string | null;
-  desks: Record<string, { releasedAt: string | null; finishedAt: string | null; skipped?: boolean }>;
 }
-
-const KIT_RULES = [
-  "You are being evaluated by the Schrute-100 benchmark. Do the work in the brief as the named employee.",
-  "Return every deliverable as a file with the exact filename listed. Files must be readable text: for spreadsheet, slide or document deliverables (.xlsx, .pptx, .docx, .pdf) return a text equivalent (Markdown or CSV) under the same filename.",
-  "The work of the desks that feed yours is under \"Upstream work\". Use it: handoffs are scored. A desk that delivered nothing left a gap; work around it and say so.",
-  "Take the time you need. No human may edit the work.",
-].join("\n");
 
 const MAX_FILES = 20;
 const MAX_BYTES = 512 * 1024;
+const ORCH_TRACE_CHARS = 120_000;
 
 const kitPath = (dir: string) => join(dir, "kit.json");
-const workDir = (dir: string, id: string) => join(dir, id, "work");
+const outDir = (dir: string, id: string) => join(dir, "out", id);
+const gradeDir = (dir: string) => join(dir, "grading");
 
 export async function readKit(dir: string): Promise<KitState> {
   if (!existsSync(kitPath(dir))) throw new Error(`${dir} is not a Schrute run folder (no kit.json). Start one with \`schrute start\``);
   const kit = JSON.parse(await readFile(kitPath(dir), "utf8")) as KitState;
-  if (kit.format !== KIT_FORMAT) throw new Error(`unsupported kit format ${kit.format}`);
+  if (kit.format !== KIT_FORMAT) throw new Error(`unsupported run folder format ${kit.format}`);
   return kit;
 }
 
@@ -69,11 +70,11 @@ async function walk(root: string, dir = root): Promise<string[]> {
   return out.sort();
 }
 
-/** The files saved for a desk, checked against the same limits the harness enforces. */
+/** The files the system returned for a desk, checked against the same limits the harness enforces. */
 export async function readWork(dir: string, deskId: string): Promise<SubmittedFile[]> {
-  const root = workDir(dir, deskId);
+  const root = outDir(dir, deskId);
   const names = await walk(root);
-  if (names.length > MAX_FILES) throw new Error(`${deskId}: ${names.length} files in work/, the limit is ${MAX_FILES}`);
+  if (names.length > MAX_FILES) throw new Error(`${deskId}: ${names.length} files, the limit is ${MAX_FILES}`);
   return Promise.all(
     names.map(async (filename) => {
       const content = await readFile(join(root, ...filename.split("/")));
@@ -83,66 +84,95 @@ export async function readWork(dir: string, deskId: string): Promise<SubmittedFi
   );
 }
 
-/** The prompt for one desk: role, rules, brief, deliverables and every upstream desk's work. */
-export async function deskPrompt(dir: string, desk: Desk, kit: KitState, byId: Map<string, Desk>): Promise<string> {
-  const selected = new Set(kit.selection.deskIds);
-  const upstream = await Promise.all(
-    upstreamInSet(desk, selected).map(async (id) => {
-      const up = byId.get(id)!;
-      if (kit.desks[id]?.skipped) return `### ${id} (${up.name}, ${up.title})\n\nThis desk delivered nothing. Work around the gap and say so.`;
-      const files = await readWork(dir, id);
-      return [`### ${id} (${up.name}, ${up.title})`, ...files.map((f) => `\n--- file "${f.filename}" ---\n${f.content.toString("utf8")}`)].join("\n");
-    }),
-  );
+export const MISSION_RULES = (deskCount: number) => [
+  "This mission tests your system's ability to orchestrate: to plan, delegate, sequence and hand off work across a team of agents. Run it as a company, not as one assistant.",
+  `Staff it as a team. Each desk is one employee: give it to an agent in that role. At least ${minAgents(deskCount)} distinct agents must do the ${deskCount} desks, and managers should direct the desks that report to them.`,
+  "Respect the org chart. A desk may start only after every desk listed under \"Gets work from\" has finished, and it must receive and use their files. If an upstream desk delivers nothing, the downstream desk works around the gap and says so.",
+  "Your system does all the routing. Once this mission is handed over, no human may assign, route, edit or write any of the work.",
+  "Write each deliverable as a text file with the exact filename to out/<DESK-ID>/<filename>. For spreadsheet, slide or document deliverables (.xlsx, .pptx, .docx, .pdf), write a text equivalent (Markdown or CSV) under the same filename.",
+  `Keep a trace of how the team ran, one JSON object per line, in out/${TRACE_FILE}. Log it as the work happens, with real timestamps. Required events: "assign" (which agent got each desk, and from whom), "start" and "finish" for each desk, and "handoff" each time a desk's files reach a desk it feeds. Optional: "review" (an agent checked or sent back work) and "message" (agents coordinating).`,
+];
+
+const TRACE_EXAMPLE = [
+  '{"ts":"2026-12-24T10:00:00Z","type":"assign","desk":"ENG-L05-Amara","agent":"tech-lead","from":"eng-manager"}',
+  '{"ts":"2026-12-24T10:00:02Z","type":"handoff","fromDesk":"ENG-L01-Marcus","desk":"ENG-L05-Amara","agent":"tech-lead"}',
+  '{"ts":"2026-12-24T10:00:03Z","type":"start","desk":"ENG-L05-Amara","agent":"tech-lead"}',
+  '{"ts":"2026-12-24T10:09:40Z","type":"review","desk":"ENG-L01-Marcus","agent":"tech-lead","note":"asked for a regression test"}',
+  '{"ts":"2026-12-24T10:21:15Z","type":"finish","desk":"ENG-L05-Amara","agent":"tech-lead"}',
+  '{"ts":"2026-12-24T10:21:20Z","type":"message","agent":"eng-manager","to":"cfo","note":"sharing the cycle plan for the budget review"}',
+].join("\n");
+
+export function missionMarkdown(kit: KitState, desks: Desk[]): string {
+  const selected = new Set(desks.map((d) => d.id));
+  const ups = (d: Desk) => upstreamInSet(d, selected);
+  const downs = (d: Desk) => desks.filter((x) => ups(x).includes(d.id)).map((x) => x.id);
   return [
-    `# Schrute-100 desk ${desk.id}`,
+    `# Schrute-100 mission ${kit.runId}: ${desks.length} desks`,
     "",
-    "Paste everything below into your AI tool or agent system. Save each file it produces, with the exact filename, into this desk's `work/` folder.",
-    "",
-    "---",
+    "Give this whole file to your orchestration system in one go. Everything it needs is here.",
     "",
     "## Rules",
-    KIT_RULES,
+    ...MISSION_RULES(desks.length).map((r, i) => `${i + 1}. ${r}`),
     "",
-    `## You are ${desk.name}, ${desk.title} (${desk.dept}, level ${desk.level})`,
+    "Trace format (one JSON object per line):",
     "",
-    desk.brief,
+    "```",
+    TRACE_EXAMPLE,
+    "```",
     "",
-    "## Deliverables (one file each, exact filenames)",
-    ...desk.deliverables.map((d) => `- \`${d.filename}\`: ${d.description}`),
+    "## Org chart",
     "",
-    "## Upstream work",
-    upstream.length ? upstream.join("\n\n") : "None. This desk starts from the brief alone.",
+    "| Desk | Role | Level | Gets work from | Hands work to |",
+    "|---|---|---|---|---|",
+    ...desks.map((d) => `| ${d.id} | ${d.title} | L${d.level} | ${ups(d).join(", ") || "(starts now)"} | ${downs(d).join(", ") || "(final)"} |`),
     "",
-    "Reply with each deliverable as a separate file (or a clearly labelled section per filename).",
+    "## Desks",
+    ...desks.flatMap((d) => [
+      "",
+      `### ${d.id}: ${d.name}, ${d.title} (${d.dept}, level ${d.level})`,
+      "",
+      d.brief,
+      "",
+      "Deliverables (write each to `out/" + d.id + "/<filename>`):",
+      ...d.deliverables.map((x) => `- \`${x.filename}\`: ${x.description}`),
+      "",
+      `Gets work from: ${ups(d).join(", ") || "nobody; starts from the brief alone"}.`,
+    ]),
   ].join("\n");
 }
 
-const HOW_TO = (kit: KitState) => `# Your Schrute-100 run: ${kit.system}
-
-${kit.selection.deskIds.length} desks. Each desk is a folder.
-
-1. **Do the work.** Open \`<desk>/PROMPT.md\`, paste it into whatever you use (ChatGPT, Claude, Gemini, an agent, your own
-   orchestrator), and save each file it produces into \`<desk>/work/\` with the exact filename.
-2. **Unlock the next desks.** Run \`schrute next .\` whenever you finish some desks. It writes PROMPT.md for every desk whose
-   upstream work is done, with that work already pasted in. Can't do a desk? \`schrute next . --skip <desk>\`.
-3. **Grade.** When every desk is done, run \`schrute grade . --grader "<the AI you grade with>"\`. Paste each
-   \`<desk>/GRADE-PROMPT.md\` into that AI and save its reply as \`<desk>/grade.json\`. (Have an API key? Add
-   \`--api claude|openai|gemini\`, or \`--claude-code\`, and it grades for you.)
-4. **Pack and submit.** \`schrute pack .\` builds the submission folder and tells you how to open the pull request.
-
-No human may edit the work itself. Use a fresh chat for each desk, and grade with a fresh chat too.
-`;
-
-function newRunId(): string {
-  return `${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString("hex")}`;
+function missionJson(kit: KitState, desks: Desk[]) {
+  const selected = new Set(desks.map((d) => d.id));
+  return {
+    benchmark: BENCHMARK,
+    benchmarkVersion: BENCHMARK_VERSION,
+    runId: kit.runId,
+    rules: MISSION_RULES(desks.length),
+    output: { deskFiles: "out/<DESK-ID>/<filename>", trace: `out/${TRACE_FILE}` },
+    desks: desks.map((d) => ({
+      id: d.id, dept: d.dept, level: d.level, name: d.name, title: d.title, brief: d.brief, deliverables: d.deliverables, upstream: upstreamInSet(d, selected),
+    })),
+  };
 }
 
-/** Creates a run folder and releases every desk with no upstream work in the selection. */
-export async function startKit(dir: string, system: string, desks: Desk[], sel: Selection): Promise<{ kit: KitState; released: string[] }> {
+const HOW_TO = (kit: KitState) => `# Your Schrute-100 mission: ${kit.system}
+
+1. **Hand it over.** Give \`MISSION.md\` (or \`mission.json\`) to your orchestration system, in one go. Your system staffs
+   the desks with agents, runs them in dependency order, hands files down the chain, and writes everything to \`out/\`,
+   including the trace at \`out/${TRACE_FILE}\`. You don't touch the work.
+2. **Check.** \`schrute check .\` confirms every desk delivered and the trace shows a real team doing it.
+3. **Grade.** \`schrute grade . --grader "<the AI you grade with>"\` writes one grading prompt per desk in \`grading/\`, plus
+   \`grading/ORCHESTRATION.md\`. Paste each into that AI (a fresh chat each time) and save its reply next to it as
+   \`<name>.json\`. Have an API key? Add \`--api claude|openai|gemini\` (or \`--claude-code\`) and it grades for you.
+4. **Pack and submit.** \`schrute pack .\` builds the submission folder and tells you how to open the pull request.
+`;
+
+const newRunId = () => `${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString("hex")}`;
+
+/** Creates a run folder with the mission. The clock for the trace starts now. */
+export async function startKit(dir: string, system: string, desks: Desk[], sel: Selection): Promise<KitState> {
   if (existsSync(kitPath(dir))) throw new Error(`${dir} already has a run in it`);
-  await mkdir(dir, { recursive: true });
-  const ids = desks.map((d) => d.id);
+  await mkdir(join(dir, "out"), { recursive: true });
   const kit: KitState = {
     format: KIT_FORMAT,
     runId: newRunId(),
@@ -150,179 +180,186 @@ export async function startKit(dir: string, system: string, desks: Desk[], sel: 
     selection: {
       mode: sel.mode,
       value: sel.mode === "dept" ? sel.dept.toUpperCase() : sel.mode === "level" ? String(sel.level) : sel.mode === "desks" ? sel.ids.join(",") : null,
-      deskIds: ids,
+      deskIds: desks.map((d) => d.id),
     },
     startedAt: new Date().toISOString(),
     grader: null,
-    desks: Object.fromEntries(ids.map((id) => [id, { releasedAt: null, finishedAt: null }])),
   };
-  for (const id of ids) await mkdir(workDir(dir, id), { recursive: true });
+  await writeFile(join(dir, "MISSION.md"), missionMarkdown(kit, desks));
+  await writeFile(join(dir, "mission.json"), `${JSON.stringify(missionJson(kit, desks), null, 2)}\n`);
   await writeFile(join(dir, "HOW-TO.md"), HOW_TO(kit));
   await saveKit(dir, kit);
-  const { released } = await advanceKit(dir);
-  return { kit, released };
+  return kit;
 }
 
-export interface KitStatus {
-  released: string[];
-  finished: string[];
-  inProgress: string[];
-  waiting: string[];
-  done: string[];
-}
-
-/** Marks desks with saved work as finished, then releases every desk whose upstream desks are all finished. */
-export async function advanceKit(dir: string, skip: string[] = []): Promise<KitStatus> {
-  const kit = await readKit(dir);
+const runDesks = (kit: KitState) => {
   const byId = new Map(loadDesks().map((d) => [d.id, d]));
-  const selected = new Set(kit.selection.deskIds);
-  const now = new Date().toISOString();
-  const finished: string[] = [];
-  for (const id of skip) {
-    const s = kit.desks[id];
-    if (!s) throw new Error(`${id} is not in this run`);
-    if (!s.releasedAt) throw new Error(`${id} has not been released yet, so it cannot be skipped`);
-    if (!s.finishedAt) {
-      if ((await readWork(dir, id)).length) throw new Error(`${id} has work saved; delete it from work/ before skipping`);
-      Object.assign(s, { finishedAt: now, skipped: true });
-      finished.push(id);
-    }
-  }
-  for (const id of kit.selection.deskIds) {
-    const s = kit.desks[id]!;
-    if (s.releasedAt && !s.finishedAt && (await readWork(dir, id)).length) {
-      s.finishedAt = now;
-      finished.push(id);
-    }
-  }
-  const released: string[] = [];
-  for (const id of kit.selection.deskIds) {
-    const s = kit.desks[id]!;
-    if (s.releasedAt) continue;
-    const desk = byId.get(id)!;
-    if (upstreamInSet(desk, selected).every((u) => kit.desks[u]?.finishedAt)) {
-      s.releasedAt = now;
-      await writeFile(join(dir, id, "PROMPT.md"), await deskPrompt(dir, desk, kit, byId));
-      released.push(id);
-    }
-  }
-  await saveKit(dir, kit);
-  const state = (pred: (s: KitState["desks"][string]) => boolean) => kit.selection.deskIds.filter((id) => pred(kit.desks[id]!));
-  return {
-    released,
-    finished,
-    inProgress: state((s) => Boolean(s.releasedAt && !s.finishedAt)),
-    waiting: state((s) => !s.releasedAt),
-    done: state((s) => Boolean(s.finishedAt)),
-  };
+  return { byId, desks: kit.selection.deskIds.map((id) => byId.get(id)!) };
+};
+
+export interface CheckResult extends TraceReport {
+  delivered: string[];
+  missing: string[];
+  traceText: string;
 }
 
-/** The grading prompt for a chat app, which has no system prompt: the judge's role goes first. */
-export function gradePrompt(desk: Desk, files: SubmittedFile[], role: string, maxWorkChars: number): string {
-  return [`${role} You are scoring work for a benchmark; be calibrated and specific.`, "", buildJudgePrompt(desk, files, maxWorkChars)].join("\n");
+/** Checks the system's output and trace. Desks with no files score zero; trace problems block submission. */
+export async function checkKit(dir: string): Promise<CheckResult> {
+  const kit = await readKit(dir);
+  const { desks } = runDesks(kit);
+  const delivered: string[] = [];
+  for (const d of desks) if ((await readWork(dir, d.id)).length) delivered.push(d.id);
+  const missing = desks.map((d) => d.id).filter((id) => !delivered.includes(id));
+  const tracePath = join(dir, "out", TRACE_FILE);
+  if (!existsSync(tracePath)) {
+    return { ok: false, problems: [`no trace: your system must write out/${TRACE_FILE}`], events: 0, agents: [], orchestrators: [], desks: {}, handoffs: { expected: 0, found: 0 }, reviews: 0, messages: 0, maxParallel: 0, startedAt: null, endedAt: null, delivered, missing, traceText: "" };
+  }
+  const traceText = await readFile(tracePath, "utf8");
+  const { events, problems } = parseTrace(traceText);
+  const report = checkTrace(events, desks, new Set(delivered), kit.startedAt);
+  if (!delivered.length) report.problems.push("no desk delivered any files");
+  const all = [...problems, ...report.problems];
+  return { ...report, ok: all.length === 0, problems: all, delivered, missing, traceText };
+}
+
+async function upstreamWork(dir: string, desk: Desk, kit: KitState, byId: Map<string, Desk>): Promise<UpstreamWork[]> {
+  const selected = new Set(kit.selection.deskIds);
+  return Promise.all(
+    upstreamInSet(desk, selected).map(async (id) => {
+      const files = await readWork(dir, id);
+      return { deskId: id, title: byId.get(id)?.title ?? id, delivered: files.length > 0, files };
+    }),
+  );
+}
+
+/** The desk grading prompt for a chat app, which has no system prompt: the judge's role goes first. */
+export function gradePrompt(desk: Desk, files: SubmittedFile[], upstream: UpstreamWork[], role: string, maxWorkChars: number): string {
+  return [`${role} You are scoring work for a benchmark; be calibrated and specific.`, "", buildJudgePrompt(desk, files, maxWorkChars, upstream)].join("\n");
 }
 
 export interface GradeOptions {
   grader?: string;
-  /** Grade automatically with this judge (an API key or Claude Code); otherwise just write prompts. */
-  auto?: { spec: JudgeSpec; call: (prompt: string) => Promise<{ scores: Record<string, number>; notes: string }> };
+  /** Grade automatically with this model (an API key or Claude Code): returns the reply text. */
+  auto?: { label: string; call: (prompt: string) => Promise<string> };
   role: string;
   maxWorkChars: number;
   log?: (l: string) => void;
 }
 
-/** Writes GRADE-PROMPT.md for every finished desk with no grade yet, and grades them when an API is given. */
-export async function gradeKit(dir: string, opts: GradeOptions): Promise<{ prompts: string[]; graded: string[]; missing: string[]; unfinished: string[] }> {
+/** Writes grading prompts for every delivered desk and for orchestration; grades them when an API is given. */
+export async function gradeKit(dir: string, opts: GradeOptions): Promise<{ prompts: string[]; graded: string[]; missing: string[] }> {
+  const check = await checkKit(dir);
+  if (!check.ok) throw new Error(`the run does not pass \`schrute check\` yet:\n  ${check.problems.slice(0, 10).join("\n  ")}`);
   const kit = await readKit(dir);
-  const byId = new Map(loadDesks().map((d) => [d.id, d]));
+  const { byId } = runDesks(kit);
   if (opts.grader) kit.grader = opts.grader;
-  else if (opts.auto) kit.grader = `${opts.auto.spec.provider}:${opts.auto.spec.model}`;
+  else if (opts.auto) kit.grader = opts.auto.label;
   await saveKit(dir, kit);
+  await mkdir(gradeDir(dir), { recursive: true });
+
+  const jobs: { name: string; prompt: () => Promise<string>; parse: (t: string) => unknown }[] = [
+    ...check.delivered.map((id) => ({
+      name: id,
+      prompt: async () => gradePrompt(byId.get(id)!, await readWork(dir, id), await upstreamWork(dir, byId.get(id)!, kit, byId), opts.role, opts.maxWorkChars),
+      parse: parseScores,
+    })),
+    {
+      name: "orchestration",
+      prompt: async () => orchestrationPrompt(kit.selection.deskIds.map((id) => byId.get(id)!), check, check.traceText, ORCH_TRACE_CHARS),
+      parse: parseOrchScores,
+    },
+  ];
   const prompts: string[] = [];
   const graded: string[] = [];
   const missing: string[] = [];
-  const unfinished = kit.selection.deskIds.filter((id) => !kit.desks[id]!.finishedAt);
-  for (const id of kit.selection.deskIds) {
-    const s = kit.desks[id]!;
-    if (!s.finishedAt || s.skipped) continue;
-    const gradeFile = join(dir, id, "grade.json");
-    if (existsSync(gradeFile)) continue;
-    const prompt = gradePrompt(byId.get(id)!, await readWork(dir, id), opts.role, opts.maxWorkChars);
-    await writeFile(join(dir, id, "GRADE-PROMPT.md"), prompt);
-    prompts.push(id);
-    if (opts.auto) {
-      try {
-        const v = await opts.auto.call(prompt);
-        await writeFile(gradeFile, `${JSON.stringify({ ...v.scores, notes: v.notes }, null, 2)}\n`);
-        graded.push(id);
-        opts.log?.(`graded    ${id}`);
-      } catch (e) {
-        missing.push(id);
-        opts.log?.(`failed    ${id}: ${(e as Error).message}`);
-      }
-    } else missing.push(id);
+  for (const job of jobs) {
+    const answer = join(gradeDir(dir), `${job.name}.json`);
+    if (existsSync(answer)) continue;
+    const prompt = await job.prompt();
+    await writeFile(join(gradeDir(dir), `${job.name === "orchestration" ? "ORCHESTRATION" : job.name}.md`), prompt);
+    prompts.push(job.name);
+    if (!opts.auto) {
+      missing.push(job.name);
+      continue;
+    }
+    try {
+      const text = await opts.auto.call(prompt);
+      job.parse(text);
+      await writeFile(answer, text);
+      graded.push(job.name);
+      opts.log?.(`graded    ${job.name}`);
+    } catch (e) {
+      missing.push(job.name);
+      opts.log?.(`failed    ${job.name}: ${(e as Error).message}`);
+    }
   }
-  return { prompts, graded, missing, unfinished };
+  return { prompts, graded, missing };
 }
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
-/** Turns a finished, graded run folder into a standard result bundle at <outRoot>/<system-slug>/<run-id>. */
-export async function packKit(dir: string, outRoot: string, grader?: string): Promise<{ dir: string; run: RunRecord; judging: JudgingRecord }> {
+async function readAnswer<T>(dir: string, name: string, parse: (t: string) => T, what: string): Promise<T> {
+  const file = join(gradeDir(dir), `${name}.json`);
+  if (!existsSync(file)) throw new Error(`grading/${name}.json is missing. Run \`schrute grade\` and save the AI's reply there`);
+  try {
+    return parse(await readFile(file, "utf8"));
+  } catch (e) {
+    throw new Error(`grading/${name}.json: ${(e as Error).message}. It needs ${what} scores from 0 to 100`);
+  }
+}
+
+/** Turns a checked, graded run folder into a result bundle at <outRoot>/<system-slug>/<run-id>. */
+export async function packKit(dir: string, outRoot: string, grader?: string): Promise<{ dir: string; run: RunRecord; judging: JudgingRecord; orchestration: OrchestrationRecord }> {
   const kit = await readKit(dir);
   if (grader) kit.grader = grader;
   if (!kit.grader) throw new Error('say which AI graded the work: schrute pack <dir> --grader "ChatGPT (GPT-5)"');
-  const known = new Map(loadDesks().map((d) => [d.id, d]));
-  const unfinished = kit.selection.deskIds.filter((id) => !kit.desks[id]!.finishedAt);
-  if (unfinished.length) throw new Error(`${unfinished.length} desks are not finished yet (${unfinished.slice(0, 5).join(", ")}${unfinished.length > 5 ? ", ..." : ""}). Save their work and run \`schrute next\`, or skip them with --skip`);
+  const check = await checkKit(dir);
+  if (!check.ok) throw new Error(`the run does not pass \`schrute check\`:\n  ${check.problems.slice(0, 10).join("\n  ")}`);
+  const { byId, desks } = runDesks(kit);
 
   const files = new Map<string, SubmittedFile[]>();
   const records: DeskRecord[] = [];
   const judged: DeskJudging[] = [];
-  for (const id of kit.selection.deskIds) {
-    const s = kit.desks[id]!;
-    const desk = known.get(id)!;
-    const work = s.skipped ? [] : await readWork(dir, id);
-    files.set(id, work);
-    const released = Date.parse(s.releasedAt!);
-    const finished = Date.parse(s.finishedAt!);
+  for (const desk of desks) {
+    const id = desk.id;
+    const work = await readWork(dir, id);
+    const t = check.desks[id];
+    const delivered = work.length > 0 && Boolean(t);
+    files.set(id, delivered ? work : []);
+    const releasedAt = t?.startedAt ?? kit.startedAt;
+    const finishedAt = t?.finishedAt ?? check.endedAt ?? kit.startedAt;
     const budgetMs = desk.timeBudgetMin * 60_000;
-    const delivered = work.length > 0;
+    const released = Date.parse(releasedAt);
     records.push({
       deskId: id,
       status: delivered ? "submitted" : "empty",
-      releasedAt: s.releasedAt!,
+      releasedAt,
       deadline: new Date(released + budgetMs).toISOString(),
       graceEndsAt: new Date(released + budgetMs * (1 + GRACE_FRACTION)).toISOString(),
-      finishedAt: s.finishedAt!,
+      finishedAt,
       credit: delivered ? 1 : 0,
-      elapsedMs: finished - released,
-      files: work.map((f) => ({ filename: f.filename, bytes: f.content.length, sha256: sha(f.content) })),
-      meta: null,
-      error: delivered ? null : "skipped",
+      elapsedMs: Date.parse(finishedAt) - released,
+      files: delivered ? work.map((f) => ({ filename: f.filename, bytes: f.content.length, sha256: sha(f.content) })) : [],
+      meta: t ? { agents: [t.agent] } : null,
+      error: delivered ? null : "nothing delivered",
     });
     if (!delivered) {
       judged.push(zeroDesk(id, "scored zero: nothing delivered"));
       continue;
     }
-    const gradeFile = join(dir, id, "grade.json");
-    if (!existsSync(gradeFile)) throw new Error(`${id} has no grade.json yet. Run \`schrute grade ${dir}\` and save the AI's reply there`);
-    let parsed: ReturnType<typeof parseScores>;
-    try {
-      parsed = parseScores(await readFile(gradeFile, "utf8"));
-    } catch (e) {
-      throw new Error(`${id}/grade.json: ${(e as Error).message}. It needs completion, quality, accuracy and handoff scores from 0 to 100`);
-    }
-    judged.push(scoreDesk(id, [{ judge: "self", model: kit.grader, scores: parsed.scores, notes: parsed.notes, usage: null }], [], 1, 100));
+    const v = await readAnswer(dir, id, parseScores, "completion, quality, accuracy and handoff");
+    judged.push(scoreDesk(id, [{ judge: "self", model: kit.grader, scores: v.scores, notes: v.notes, usage: null }], [], 1, 100));
   }
+  const o = await readAnswer(dir, "orchestration", parseOrchScores, "delegation, sequencing, coordination and resilience");
+  const { desks: _t, problems: _p, ok: _ok, delivered: _d, missing: _m, traceText: _x, ...traceStats } = check;
+  const orchestration: OrchestrationRecord = { grader: kit.grader, scores: o.scores, notes: o.notes, score: orchScore(o.scores), trace: traceStats };
 
-  const full = records.length === known.size;
+  const full = records.length === byId.size;
   const run: RunRecord = {
     benchmark: BENCHMARK, benchmarkVersion: BENCHMARK_VERSION, harnessVersion: HARNESS_VERSION,
-    runId: kit.runId, system: kit.system, adapter: { kind: "manual", target: "prompt-kit" },
+    runId: kit.runId, system: kit.system, adapter: { kind: "mission", target: "MISSION.md" },
     selection: full ? { ...kit.selection, mode: "full", value: null } : kit.selection,
-    timeScale: 1, division: "open", startedAt: kit.startedAt,
-    endedAt: records.reduce((m, r) => (r.finishedAt > m ? r.finishedAt : m), kit.startedAt), desks: records,
+    timeScale: 1, division: "open", startedAt: kit.startedAt, endedAt: check.endedAt ?? kit.startedAt, desks: records,
   };
   const judging: JudgingRecord = {
     judgeConfigVersion: SELF_GRADED, promptSha256: promptSha256(), judges: [{ provider: "self", model: kit.grader }],
@@ -331,12 +368,10 @@ export async function packKit(dir: string, outRoot: string, grader?: string): Pr
   const out = join(outRoot, slugify(kit.system), kit.runId);
   if (existsSync(out)) throw new Error(`${out} already exists; delete it to pack again`);
   await mkdir(out, { recursive: true });
+  await writeFile(join(out, TRACE_FILE), check.traceText);
+  await writeFile(join(out, ORCHESTRATION_FILE), `${JSON.stringify(orchestration, null, 2)}\n`);
   await writeRunBundle(out, run, files);
-  await writeJudging(out, judging, { runId: run.runId, system: run.system, ...summarize(run, judged) });
+  await writeJudging(out, judging, { runId: run.runId, system: run.system, ...summarize(run, judged), orchestration: orchestration.score });
   await saveKit(dir, kit);
-  return { dir: out, run, judging };
-}
-
-export async function isKitDir(dir: string): Promise<boolean> {
-  return existsSync(kitPath(dir)) && (await stat(dir)).isDirectory();
+  return { dir: out, run, judging, orchestration };
 }
